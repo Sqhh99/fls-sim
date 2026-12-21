@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 
@@ -36,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     app.setApplicationName("FLS simulator")
     settings = QSettings("fls-sim", "fls-sim")
+    if args.smoke_test:                # leave the user's own settings alone
+        settings = QSettings(str(Path(tempfile.mkdtemp()) / "settings.ini"), QSettings.Format.IniFormat)
     i18n.install(app, args.lang or str(settings.value("language", "") or "") or i18n.system_language())
     app.setWindowIcon(QtGui.QIcon(str(Path(__file__).parent / "assets" / "icon.png")))
     theme.apply(app)
@@ -52,9 +56,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sys.excepthook = report
     window.show()
-    if args.smoke_test:
-        return _smoke_test(app, window, problems)
-    return app.exec()
+    code = _smoke_test(app, window, problems) if args.smoke_test else app.exec()
+    settings.sync()
+    return code
 
 
 def _smoke_test(app, window, problems: list[str]) -> int:
@@ -70,5 +74,18 @@ def _smoke_test(app, window, problems: list[str]) -> int:
     return 0 if outcome == ["done"] and drawn and not problems else 1
 
 
+def run() -> None:
+    """Run the interface as a program of its own.
+
+    The process ends without tearing down Python. At that point the window is closed, its threads have ended and the
+    settings are saved, while deleting the plot items in arbitrary order crashes now and then.
+    """
+    code = main()
+    for stream in (sys.stdout, sys.stderr):          # both are None in a windowed program
+        if stream is not None:
+            stream.flush()
+    os._exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    run()

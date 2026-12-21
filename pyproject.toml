@@ -27,7 +27,7 @@ build = ["pyinstaller>=6.10", "pillow>=10"]
 fls-sim = "fls_sim.cli.main:main"
 
 [project.gui-scripts]
-fls-sim-gui = "fls_sim.gui.app:main"
+fls-sim-gui = "fls_sim.gui.app:run"
 
 [tool.setuptools.dynamic]
 version = { attr = "fls_sim.__version__" }

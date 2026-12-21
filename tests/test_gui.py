@@ -341,3 +341,14 @@ def test_merging_rows_keeps_peaks():
     a = np.zeros((10, 3))
     a[7, 1] = 5
     assert merge_rows(a, 4).shape == (3, 3) and merge_rows(a, 4)[1, 1] == 5
+
+
+def test_program_starts_and_ends_cleanly():
+    """The whole program in its own process, including the way it exits."""
+    import subprocess
+    import sys
+
+    out = subprocess.run([sys.executable, "-m", "fls_sim.gui", "golden_reference", "--lang", "zh", "--smoke-test"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    assert out.returncode == 0, out.stderr
+    assert "Traceback" not in out.stderr
