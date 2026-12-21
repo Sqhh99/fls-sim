@@ -14,8 +14,8 @@
 | 系统 | 文件 |
 | --- | --- |
 | Windows 10 / 11（64 位） | `fls-sim-<版本>-windows-x64.zip` |
-| macOS（Apple 芯片） | `fls-sim-<版本>-macos-arm64.zip` |
-| macOS（Intel） | `fls-sim-<版本>-macos-x64.zip` |
+| macOS 15 或更高版本（Apple 芯片） | `fls-sim-<版本>-macos-arm64.zip` |
+| macOS 15 或更高版本（Intel） | `fls-sim-<版本>-macos-x64.zip` |
 
 - **Windows：** 解压整个文件夹，运行 `fls-sim-gui.exe`。命令行程序是同一文件夹中的 `fls-sim.exe`。
   如果出现 SmartScreen 提示，请点击“更多信息”，再点击“仍要运行”。

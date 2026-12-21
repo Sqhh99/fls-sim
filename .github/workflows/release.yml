@@ -55,6 +55,7 @@ jobs:
           cd dist
           if [ "$RUNNER_OS" = macOS ]; then
             codesign --verify --deep --strict "FLS Simulator.app"
+            test "$(plutil -extract LSBackgroundOnly raw "FLS Simulator.app/Contents/Info.plist")" = false
             ditto -c -k --sequesterRsrc --keepParent "FLS Simulator.app" "${{ steps.version.outputs.file }}"
           else
             7z a -tzip -mx=9 "${{ steps.version.outputs.file }}" "FLS Simulator"

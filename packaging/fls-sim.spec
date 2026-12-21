@@ -29,4 +29,6 @@ if sys.platform == "darwin":
     BUNDLE(folder, name=f"{NAME}.app", icon=ICON, bundle_identifier="io.github.sqhh99.fls-sim", version=fls_sim.__version__,
            info_plist={"CFBundleLocalizations": ["en", "ja", "zh_CN"], "CFBundleDevelopmentRegion": "en",
                        "CFBundleExecutable": "fls-sim-gui", "NSHighResolutionCapable": True,
-                       "NSRequiresAquaSystemAppearance": True})
+                       "NSRequiresAquaSystemAppearance": True,
+                       # PyInstaller hides the app from the Dock because the bundle also holds a console program.
+                       "LSBackgroundOnly": False})

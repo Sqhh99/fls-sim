@@ -14,8 +14,8 @@
 | システム | ファイル |
 | --- | --- |
 | Windows 10 / 11（64 ビット） | `fls-sim-<バージョン>-windows-x64.zip` |
-| macOS（Apple シリコン） | `fls-sim-<バージョン>-macos-arm64.zip` |
-| macOS（Intel） | `fls-sim-<バージョン>-macos-x64.zip` |
+| macOS 15 以降（Apple シリコン） | `fls-sim-<バージョン>-macos-arm64.zip` |
+| macOS 15 以降（Intel） | `fls-sim-<バージョン>-macos-x64.zip` |
 
 - **Windows:** フォルダー全体を展開し、`fls-sim-gui.exe` を起動します。コマンドライン版は同じフォルダーの `fls-sim.exe` です。
   SmartScreen が表示されたら「詳細情報」、「実行」の順に選択してください。

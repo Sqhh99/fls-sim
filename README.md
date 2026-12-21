@@ -15,8 +15,8 @@ The [releases page](https://github.com/Sqhh99/fls-sim/releases) has programs tha
 | System | File |
 | --- | --- |
 | Windows 10 or 11, 64-bit | `fls-sim-<version>-windows-x64.zip` |
-| macOS, Apple silicon | `fls-sim-<version>-macos-arm64.zip` |
-| macOS, Intel | `fls-sim-<version>-macos-x64.zip` |
+| macOS 15 or newer, Apple silicon | `fls-sim-<version>-macos-arm64.zip` |
+| macOS 15 or newer, Intel | `fls-sim-<version>-macos-x64.zip` |
 
 - **Windows:** unpack the whole folder and start `fls-sim-gui.exe`. The command line is `fls-sim.exe` beside it.
   If SmartScreen appears, choose More info, then Run anyway.
