@@ -1,0 +1,81 @@
+schema_version: 1
+name: baseline
+seed: 1
+platform:
+  position_ned_m: [0.0, 0.0, 10.0]
+  roll_deg: 0.0
+  pitch_deg: 0.0
+  yaw_deg: 0.0
+  velocity_ned_mps: [0.0, 0.0, 0.0]
+array:
+  kind: ula
+  num_elements: 128
+  spacing_m: null
+  table_csv: null
+  mount_offset_frd_m: [0.0, 0.0, 0.0]
+  mount_rpy_deg: [0.0, 0.0, 0.0]
+  pattern: {kind: omni, exponent: 1.0, width_m: 0.0075}
+transmitter:
+  source_level_db: 210.0
+  offset_array_m: [0.0, 0.0, 0.0]
+  horizontal_sector_deg: 130.0
+  horizontal_rolloff_deg: 10.0
+  vertical_beamwidth_deg: null
+  vertical_tilt_deg: 0.0
+waveform: {kind: lfm, center_frequency_hz: 100000.0, bandwidth_hz: 20000.0, duration_s: 0.005, sample_rate_hz: 500000.0,
+  sweep: up, taper: 0.0}
+environment: {sound_speed_mps: 1500.0, temperature_c: 10.0, salinity_ppt: 35.0, ph: 8.0, absorption_model: francois_garrison,
+  water_depth_m: 20.0, wind_speed_mps: 7.0, self_noise_db: 50.0}
+reverberation: {enabled: true, lambert_db: -27.0, scatterers_per_cell: 15, amplitude: gaussian, statistics: rayleigh,
+  k_shape: 2.0, k_patch_range_m: 0.15, k_patch_sin: 0.0625, min_range_m: 5.0, max_range_m: 100.0, sector_deg: 140.0,
+  shadow_mode: transmit}
+targets:
+- id: T1
+  name: Point target
+  position_ned_m: [50.0, 0.0, 10.0]
+  velocity_ned_mps: [0.0, 0.0, 0.0]
+  target_strength_db: -10.0
+  shape: point
+  dimensions_m: [1.0, 1.0, 1.0]
+  heading_deg: 0.0
+  cylinder_axis: horizontal
+  echo_model: point
+  num_highlights: 200
+impairments:
+  gain_error_db_rms: 0.0
+  phase_error_deg_rms: 0.0
+  position_error_m_rms: [0.0, 0.0, 0.0]
+  dead_channels: []
+  random_dead_count: 0
+  noisy_channels: []
+  random_noisy_count: 0
+  noisy_excess_db: 20.0
+receiver:
+  sensitivity_db: -190.0
+  fixed_gain_db: 0.0
+  record_range_m: 100.0
+  bandpass_enabled: true
+  bandpass_hz: [85000.0, 115000.0]
+  bandpass_order: 4
+  tvg: {enabled: true, offset_db: -22.0, spreading: 40.0, include_absorption: true, min_gain_db: 0.0,
+    max_gain_db: 80.0, curve_csv: null}
+  adc: {enabled: true, full_scale_v: 2.5, bits: 16}
+  iq_enabled: true
+  iq_sample_rate_hz: 50000.0
+noise_field:
+  enabled: true
+  coherence: isotropic
+  correlated_fraction: 1.0
+  custom_csv: null
+  band_hz: [50000.0, 150000.0]
+compute: {backend: auto, device: cuda, memory_cap_mb: 2048, tolerance: 0.0001, doppler_model: first_order,
+  single_precision_accumulation: false}
+imaging: {sector_deg: 120.0, num_beams: 256, min_range_m: 5.0, max_range_m: 100.0, range_step_m: null,
+  array_shading: none, taylor_sll_db: 35.0, range_window: none}
+output:
+  folder: output
+  formats: [mat]
+  dtype: float32
+  endian: little
+  passband: true
+  iq: true

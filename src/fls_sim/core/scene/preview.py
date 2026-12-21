@@ -1,0 +1,116 @@
+"""Scene geometry for drawing, computed without simulating any echo.
+
+Shadows come from the same ray test as the simulation, so the drawing cannot disagree with it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.spatial import ConvexHull, QhullError
+
+from ..config.models import SimConfig
+from ..geometry.array import ReceiveArray
+from ..geometry.frames import ArrayPose, bearing_elevation_cone
+from ..geometry.occlusion import Blocker, shadow_outline
+from ..physics.absorption import Medium
+from .seafloor import ring_layout
+
+
+@dataclass(frozen=True)
+class TargetPreview:
+    id: str
+    name: str
+    position_ned_m: tuple[float, float, float]
+    velocity_ned_mps: tuple[float, float, float]
+    ground_range_m: float
+    slant_range_m: float
+    cone_angle_deg: float
+    footprint_ne: np.ndarray      # (N, 2) outline seen from above, empty for points
+    profile_rd: np.ndarray        # (N, 2) outline as ground range and depth, empty for points
+    shadow_ne: np.ndarray         # (N, 2) seafloor shadow, empty if none
+    shadow_range_m: tuple[float, float] | None   # nearest and farthest ground range in shadow
+    hidden_by: str | None         # id of the target that blocks this one
+    in_view: bool                 # inside the recorded range and the image sector
+
+
+@dataclass(frozen=True)
+class ScenePreview:
+    sonar_ned_m: tuple[float, float, float]
+    look_azimuth_deg: float
+    water_depth_m: float
+    record_range_m: float
+    transmit_sector_ne: np.ndarray    # (N, 2) -3 dB sector out to the recorded range
+    image_sector_ne: np.ndarray       # (N, 2)
+    targets: list[TargetPreview]
+    seafloor_scatterers: int
+    samples: int
+    raw_size_mb: float                # float32 passband
+
+
+def _hull(points: np.ndarray) -> np.ndarray:
+    try:
+        return points[ConvexHull(points).vertices]
+    except (QhullError, ValueError):
+        return points
+
+
+def _sector(center: np.ndarray, az0: float, half: float, r0: float, r1: float) -> np.ndarray:
+    a = az0 + np.linspace(-half, half, max(9, int(np.degrees(half)) + 1))
+    outer = center + r1 * np.stack([np.cos(a), np.sin(a)], 1)
+    if half >= np.pi - 1e-9:
+        return outer
+    inner = center + r0 * np.stack([np.cos(a[::-1]), np.sin(a[::-1])], 1) if r0 > 0 else center[None]
+    return np.concatenate([outer, inner])
+
+
+def scene_preview(cfg: SimConfig) -> ScenePreview:
+    """Positions, coverage, target outlines and shadow zones of a configuration."""
+    pose = ArrayPose.from_config(cfg.platform, cfg.array)
+    medium = Medium(cfg.environment, max(float(pose.origin_w[2]), 0.0))
+    array = ReceiveArray.from_config(cfg.array, medium.c / cfg.waveform.center_frequency_hz)
+    tx = pose.to_world(np.asarray(cfg.transmitter.offset_array_m, float))
+    depth, r_max = cfg.environment.water_depth_m, cfg.receiver.record_range_m
+    ne = pose.origin_w[:2]
+    az0 = pose.look_azimuth_rad
+    wide = cfg.transmitter.horizontal_sector_deg
+    solids = {t.id: Blocker.from_target(t) for t in cfg.targets}
+
+    targets = []
+    for t in cfg.targets:
+        p = np.asarray(t.position_ned_m, float)
+        r, _, _, cone = (float(q[0]) for q in bearing_elevation_cone(pose.to_array(p)))
+        solid = solids[t.id]
+        foot = prof = shadow = np.empty((0, 2))
+        span = None
+        if solid is not None:
+            pts = solid.skeleton()
+            foot = _hull(pts[:, :2])
+            prof = _hull(np.column_stack([np.linalg.norm(pts[:, :2] - ne, axis=1), pts[:, 2]]))
+            if cfg.reverberation.shadow_mode != "off":
+                shadow = shadow_outline(solid, tx, depth, r_max, rays=41)
+            if len(shadow):
+                g = np.linalg.norm(shadow - ne, axis=1)
+                span = (float(g.min()), float(g.max()))
+        hidden = next((k for k, b in solids.items() if b is not None and k != t.id and b.blocks(tx, p[None])[0]), None)
+        forward = float(pose.to_array(p)[0]) > 0
+        targets.append(TargetPreview(
+            t.id, t.name, t.position_ned_m, t.velocity_ned_mps, float(np.linalg.norm(p[:2] - ne)), r, cone, foot, prof,
+            shadow, span, hidden, forward and r <= r_max and abs(cone) <= cfg.imaging.sector_deg / 2))
+
+    scatterers = 0
+    rev = cfg.reverberation
+    if rev.enabled:
+        length = array.aperture_m + array.mean_spacing_m
+        cell = min(2.0, medium.c / cfg.waveform.center_frequency_hz / length) if length > 0 else 2.0
+        _, rings, azimuths = ring_layout(rev, depth - float(tx[2]), medium.c / (2 * cfg.waveform.effective_bandwidth_hz),
+                                         cell, r_max, medium.c * cfg.waveform.duration_s / 2)
+        scatterers = rings * azimuths * rev.scatterers_per_cell
+    samples = int(np.ceil((2 * r_max / medium.c + cfg.waveform.duration_s) * cfg.waveform.sample_rate_hz))
+    return ScenePreview(
+        tuple(float(q) for q in pose.origin_w), float(np.degrees(az0)), depth, r_max,
+        _sector(ne, az0, np.pi if wide is None else np.radians(min(wide, 360) / 2), 0.0, r_max),
+        _sector(ne, az0, np.radians(cfg.imaging.sector_deg / 2), cfg.imaging.min_range_m,
+                min(cfg.imaging.max_range_m, r_max)),
+        targets, scatterers, samples, samples * array.num_elements * 4 / 1e6)

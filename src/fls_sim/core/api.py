@@ -1,0 +1,38 @@
+"""Public entry points shared by the CLI, the GUI and scripts."""
+
+from .config import ConfigError, SimConfig, load_config, save_config
+from .engine import prepare, simulate
+from .export import export, load_ping
+from .processing.imaging import form_image, image_coordinates
+from .processing.scan_convert import scan_convert
+from .progress import CancelToken, ProgressEvent, SimulationCancelled
+from .results import GroundTruth, PingResult, SonarImage
+from .scene.preview import ScenePreview, scene_preview
+from .verify.suite import SceneMeasurement, VerificationReport, golden_scene, measure, verify
+
+
+def warm_up() -> float:
+    """Compile and load every kernel with a tiny scene. Returns the time taken in seconds.
+
+    The first start on a machine compiles the Numba loops; later starts load them from a cache.
+    """
+    import time
+
+    from .config.presets import golden_reference
+
+    t = time.perf_counter()
+    data = golden_reference().model_dump()
+    data["array"]["num_elements"] = 8
+    data["receiver"]["record_range_m"] = data["imaging"]["max_range_m"] = 14.0
+    data["imaging"]["num_beams"] = 4
+    data["reverberation"].update(enabled=True, max_range_m=10.5)
+    data["targets"][0]["position_ned_m"] = (11.0, 0.0, 10.0)
+    cfg = SimConfig.model_validate(data)
+    form_image(simulate(cfg), cfg)
+    return time.perf_counter() - t
+
+
+__all__ = ["CancelToken", "ConfigError", "GroundTruth", "PingResult", "ProgressEvent", "SceneMeasurement",
+           "ScenePreview", "SimConfig", "SimulationCancelled", "SonarImage", "VerificationReport", "export", "form_image",
+           "golden_scene", "image_coordinates", "load_config", "load_ping", "measure", "prepare", "save_config",
+           "scan_convert", "scene_preview", "simulate", "verify", "warm_up"]

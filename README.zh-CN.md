@@ -1,0 +1,71 @@
+# fls-sim
+
+[English](README.md) | [日本語](README.ja.md) | 简体中文
+
+多波束前视声呐的阵元级原始信号仿真器。它生成一次 ping 中每个接收阵元的 ADC 所记录的数据，并附带真值；还会对这些数据成像，
+将结果与理论值对比，以此进行自检。
+
+程序包含一个可用命令行运行的仿真引擎，以及基于该引擎的桌面界面。
+
+## 下载
+
+[发布页面](https://github.com/Sqhh99/fls-sim/releases)提供无需安装 Python 的程序：
+
+| 系统 | 文件 |
+| --- | --- |
+| Windows 10 / 11（64 位） | `fls-sim-<版本>-windows-x64.zip` |
+| macOS（Apple 芯片） | `fls-sim-<版本>-macos-arm64.zip` |
+| macOS（Intel） | `fls-sim-<版本>-macos-x64.zip` |
+
+- **Windows：** 解压整个文件夹，运行 `fls-sim-gui.exe`。命令行程序是同一文件夹中的 `fls-sim.exe`。
+  如果出现 SmartScreen 提示，请点击“更多信息”，再点击“仍要运行”。
+- **macOS：** 解压后将 `FLS Simulator.app` 移到“应用程序”。首次打开时会被 macOS 阻止，请在“系统设置 → 隐私与安全性”中点击
+  “仍要打开”。命令行程序是 `"/Applications/FLS Simulator.app/Contents/MacOS/fls-sim"`。
+
+这些程序没有使用付费证书签名，因此两个系统都会提示确认。它们使用 CPU 计算；如需 CUDA，请从源码安装并配合 PyTorch 使用。
+
+## 从源码安装
+
+需要 Python 3.11 或更高版本。
+
+```bash
+pip install -e ".[fast,gui]"        # 引擎、Numba 和桌面界面
+pip install -e ".[fast,gui,gpu]"    # 另加 PyTorch；与显卡驱动匹配的 CUDA 版本见 pytorch.org
+pip install -e ".[fast]"            # 仅引擎和命令行
+```
+
+计算后端自动选择：优先使用 CUDA GPU 上的 PyTorch，其次是 Numba，最后是 NumPy。
+
+## 桌面界面
+
+```bash
+fls-sim-gui                         # 或：fls-sim-gui configs/shadow_demo.yaml
+fls-sim-gui --lang zh               # en、ja 或 zh，仅对本次运行有效
+```
+
+界面支持英文、日文和简体中文，默认跟随系统语言；可在“语言 (Language)”菜单中更改，下次启动时生效。命令行输出和导出的文件始终为英文。
+详见[界面使用指南](docs/gui_guide.zh-CN.md)。
+
+## 命令行
+
+```bash
+fls-sim verify                                  # 闭环黄金参考与物理检查
+fls-sim run configs/baseline.yaml -o out        # 一次 ping：ping.mat、ground_truth.json、config.yaml
+fls-sim run shadow_demo -o out --image --measure
+fls-sim batch golden_reference --vary environment.self_noise_db=50,60 --seeds 5 -o runs
+fls-sim export out -o out_bin --format bin --dtype int32 --endian big
+fls-sim config baseline -o my_scene.yaml        # 可供编辑的完整配置文件
+```
+
+## 使用前须知
+
+- 预设中的声源级、灵敏度、噪声和 ADC 量程均为占位值。使用绝对声级之前，请替换为您的硬件参数。
+- 每次运行仿真一次 ping，海底平坦，声速恒定；不包含多途、体积混响和海面混响。
+- 图像中的方位是**锥角**：sin(方位) = y / R，因为线阵无法区分方位角和俯仰角。
+- 声级为 RMS 值，单位 dB re 1 uPa；噪声谱密度为单边谱。
+
+坐标约定、文件格式、工作原理和模型限制的完整说明见[英文 README](README.md)。
+
+## 许可证
+
+GNU 通用公共许可证第 3 版，见 [LICENSE](LICENSE)。

@@ -1,0 +1,30 @@
+Golden checks
+  PASS  Echo level at one element: 83.69 dB re 1 uPa, expected 83.68 +- 0.1
+  PASS  Range error at 0 deg: -0.01051 mm, expected 0 +- 9.375
+  PASS  Bearing error at 0 deg: -4.123e-08 deg, expected 0 +- 0.0793
+  PASS  Bearing PSLR at 0 deg: -13.56 dB, expected -13.55 +- 0.5
+  PASS  Range PSLR at 0 deg: -13.28 dB, expected -13.38 +- 0.5
+  PASS  Range error at 30 deg: -0.00968 mm, expected 0 +- 9.375
+  PASS  Bearing error at 30 deg: 9.656e-06 deg, expected 0 +- 0.0916
+  PASS  Bearing PSLR at 30 deg: -13.56 dB, expected -13.55 +- 0.5
+  PASS  Range PSLR at 30 deg: -13.28 dB, expected -13.38 +- 0.5
+  PASS  Range error at -55 deg: -0.009385 mm, expected 0 +- 9.375
+  PASS  Bearing error at -55 deg: -2.415e-05 deg, expected 0 +- 0.1383
+  PASS  Bearing PSLR at -55 deg: -13.56 dB, expected -13.55 +- 0.5
+  PASS  Range PSLR at -55 deg: -13.28 dB, expected -13.38 +- 0.5
+  PASS  Output SNR: 31.68 dB, expected 31.69 +- 0.5  [50 draws, one draw scatters by 0.19 dB]
+Physics checks
+  PASS  Direct against spectral kernel: 1.42e-05 relative (at most 0.001)
+  PASS  Doppler range shift at 2 m/s closing: -54.78 mm, expected -54.76 +- 2
+  PASS  Seafloor mean level against Lambert: 0.03271 dB, expected 0 +- 1
+  PASS  Speckle second moment, Rayleigh: 2.021 , expected 2 +- 0.1  [33,660 cells]
+  PASS  Reverberation coherence, largest deviation: 0.01273  (at most 0.05)  [at a spacing of 5 elements]
+  PASS  Speckle second moment, K, shape 2: 2.736 , expected 2.701 +- 0.135073  [33,660 cells]
+  PASS  Shadow depth: 28.51 dB (at least 20)
+  PASS  Noise density: 50.04 dB re 1 uPa^2/Hz, expected 50.05 +- 0.5
+  PASS  Noise coherence, largest deviation: 0.0007215  (at most 0.05)
+  PASS  ADC SNR at 16 bits: 98.1 dB, expected 98.08 +- 1
+Scale checks
+  PASS  Memory for 128 x 10,000: 30.31 MB (at most 2048)  [a dense tensor would need 708 GB]
+  PASS  Memory for the full seafloor: 331.8 MB (at most 2048)  [4,537,500 scatterers in 47 s]
+26 of 26 checks passed

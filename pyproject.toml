@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fls-sim"
+dynamic = ["version"]
+description = "Element-level raw signal simulator for multibeam forward-looking sonar"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+fast = ["numba>=0.59"]
+gpu = ["torch>=2.2"]
+gui = ["PySide6>=6.6", "pyqtgraph>=0.13"]
+dev = ["pytest>=8"]
+build = ["pyinstaller>=6.10", "pillow>=10"]
+
+[project.scripts]
+fls-sim = "fls_sim.cli.main:main"
+
+[project.gui-scripts]
+fls-sim-gui = "fls_sim.gui.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "fls_sim.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"fls_sim.gui" = ["assets/*.svg", "assets/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["slow: full-scene checks that take more than a few seconds", "timing: depends on an idle machine, so shared CI runners skip it"]

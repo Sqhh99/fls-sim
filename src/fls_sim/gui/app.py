@@ -1,0 +1,74 @@
+"""Entry point of the desktop interface."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import traceback
+from pathlib import Path
+
+from PySide6 import QtGui, QtWidgets
+from PySide6.QtCore import QSettings, QTimer
+
+from ..core.api import ConfigError, load_config
+from ..core.config.presets import PRESETS
+from . import i18n, theme
+from .main_window import MainWindow
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="fls-sim-gui", description="Desktop interface of the FLS simulator")
+    p.add_argument("config", nargs="?", help=f"configuration file, or a built-in scenario ({', '.join(PRESETS)})")
+    p.add_argument("--lang", choices=list(i18n.LANGUAGES), help="interface language for this session")
+    p.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)    # used on packaged builds
+    args = p.parse_args(argv)
+    cfg = path = None
+    if args.config:
+        if args.config in PRESETS and not Path(args.config).exists():
+            cfg = PRESETS[args.config]()
+        else:
+            path = Path(args.config)
+            try:
+                cfg = load_config(path)
+            except ConfigError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    app.setApplicationName("FLS simulator")
+    settings = QSettings("fls-sim", "fls-sim")
+    i18n.install(app, args.lang or str(settings.value("language", "") or "") or i18n.system_language())
+    app.setWindowIcon(QtGui.QIcon(str(Path(__file__).parent / "assets" / "icon.png")))
+    theme.apply(app)
+    window = MainWindow(cfg, path, settings=settings)
+
+    problems = []
+
+    def report(kind, value, trace) -> None:
+        """Errors in the interface itself go to the log instead of vanishing on a hidden console."""
+        text = "".join(traceback.format_exception(kind, value, trace)).rstrip()
+        problems.append(text)
+        print(text, file=sys.stderr)
+        window.log(i18n.tr("Unexpected error in the interface:") + "\n" + text)
+
+    sys.excepthook = report
+    window.show()
+    if args.smoke_test:
+        return _smoke_test(app, window, problems)
+    return app.exec()
+
+
+def _smoke_test(app, window, problems: list[str]) -> int:
+    """Simulate and image one ping in the real window, then quit. 0 if everything worked."""
+    outcome = []
+    window.runner.finished.connect(lambda name, result, *_: outcome.append(result))
+    window.imaging.job.done.connect(lambda _: app.quit())
+    QTimer.singleShot(0, window.verify)
+    QTimer.singleShot(240_000, app.quit)
+    app.exec()
+    drawn = window.imaging.display is not None
+    window.close()
+    return 0 if outcome == ["done"] and drawn and not problems else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
