@@ -48,6 +48,13 @@ fls-sim-gui --lang ja               # en、ja、zh のいずれか。その回�
 画面は英語、日本語、簡体字中国語に対応しています。通常はシステムの言語に従います。「言語 (Language)」メニューで変更でき、次回の起動から
 有効になります。コマンドラインの出力と書き出したファイルは常に英語です。詳しくは[画面の使い方](docs/gui_guide.ja.md)をご覧ください。
 
+## ビーム形成アルゴリズム
+
+同じ ping を 28 種類のアルゴリズムで画像化できます。収束、シェーディング、FFT、サブバンドの各ビーム形成、コヒーレンス係数、DMAS、SLSC、
+デコンボリューション、MVDR とその派生、MUSIC、ESPRIT、IAA、SBL、圧縮センシングがあります。パラメーターは調整でき、すべて MATLAB
+ファイルとして書き出せます。「**比較**」タブでは画像、断面、数値を並べて表示します。詳しくは
+[アルゴリズムの説明（英語）](docs/beamformers.md)をご覧ください。
+
 ## コマンドライン
 
 ```bash
@@ -56,6 +63,9 @@ fls-sim run configs/baseline.yaml -o out        # 1 ping: ping.mat、ground_trut
 fls-sim run shadow_demo -o out --image --measure
 fls-sim batch golden_reference --vary environment.self_noise_db=50,60 --seeds 5 -o runs
 fls-sim export out -o out_bin --format bin --dtype int32 --endian big
+fls-sim compare shadow_demo -m das,cf,mvdr -o cmp   # 同じ ping を複数のビームフォーマーで画像化。-m all で全 28 種
+fls-sim matlab shadow_demo -m das,mvdr -o code  # 同じアルゴリズムを MATLAB ファイルとして、1 ping のデータと書き出す
+fls-sim beamformers                             # アルゴリズムの名前とパラメーター
 fls-sim config baseline -o my_scene.yaml        # 編集用の完全な設定ファイル
 ```
 

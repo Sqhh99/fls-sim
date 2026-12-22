@@ -70,8 +70,22 @@ noise_field:
   band_hz: [50000.0, 150000.0]
 compute: {backend: auto, device: cuda, memory_cap_mb: 2048, tolerance: 0.0001, doppler_model: first_order,
   single_precision_accumulation: false}
-imaging: {sector_deg: 120.0, num_beams: 256, min_range_m: 5.0, max_range_m: 100.0, range_step_m: null,
-  array_shading: none, taylor_sll_db: 35.0, range_window: none}
+imaging:
+  sector_deg: 120.0
+  num_beams: 256
+  min_range_m: 5.0
+  max_range_m: 100.0
+  range_step_m: null
+  array_shading: none
+  taylor_sll_db: 35.0
+  range_window: none
+  beamformer: {method: das, shaded_window: chebyshev, shaded_sll_db: 35.0, fft_wideband: true, fft_padding: 8,
+    subband_count: 128, subband_zones: 32, cf_exponent: 1.0, gcf_cutoff: 2, pcf_sensitivity: 1.0, scf_exponent: 1.0,
+    wiener_exponent: 0.5, pdas_root: 2.0, slsc_max_lag: 12, slsc_kernel: 1, nsi_offset: 0.5, rl_iterations: 20,
+    clean_iterations: 100, clean_gain: 0.3, clean_beam: 0.5, lca_steering: 0.5, adaptive_channels: 64,
+    subarray_fraction: 0.5, range_average: 1, forward_backward: true, diagonal_loading: 0.3, rcb_uncertainty: 0.02,
+    esb_threshold: 0.1, subspace_sources: 2, imap_iterations: 2, iaa_iterations: 10, sbl_iterations: 20,
+    sbl_noise_db: -20.0, l1_weight: 0.1, l1_iterations: 200, omp_sources: 12}
 output:
   folder: output
   formats: [mat]

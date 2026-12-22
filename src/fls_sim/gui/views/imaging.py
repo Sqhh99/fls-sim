@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtWidgets
 from PySide6.QtCore import QRectF, Qt, QTimer, Slot
 
-from ...core.api import SonarImage, VerificationReport, image_coordinates, scan_convert
+from ...core.api import ALGORITHMS, SonarImage, VerificationReport, image_coordinates
 from .. import theme
+from ..display import Display, merge_rows, prepare_display, strength_offset
 from ..i18n import tr, tr_message
 from ..state import AppState, Results
 from ..workers import LatestJob
@@ -18,11 +17,10 @@ from .common import caption
 
 CARTESIAN, POLAR = "Sector", "Range-bearing"
 RECEIVED, STRENGTH = "Received level", "Apparent target strength"
-GRID_WIDTH = 1100
 BEARING_TICKS = (-80, -60, -45, -30, -15, 0, 15, 30, 45, 60, 80)
 
 
-class _BearingAxis(pg.AxisItem):
+class BearingAxis(pg.AxisItem):
     """Axis in sine of bearing, where beams are evenly spaced, labeled in degrees."""
 
     def tickValues(self, low, high, size):
@@ -33,33 +31,9 @@ class _BearingAxis(pg.AxisItem):
         return [f"{np.degrees(np.arcsin(np.clip(v, -1, 1))):.0f}" for v in values]
 
 
-@dataclass(frozen=True)
-class Display:
-    """Image prepared for drawing. Peaks are kept when rows are merged, so small targets stay visible."""
-
-    levels: dict[int, np.ndarray]      # merged rows -> (rows, beams) dB re 1 uPa
-    grid: np.ndarray                   # sector image, NaN outside
-    grid_range: np.ndarray             # range of every sector pixel, m
-    forward: np.ndarray
-    starboard: np.ndarray
-
-
-def merge_rows(level: np.ndarray, k: int) -> np.ndarray:
-    """Largest value of every ``k`` rows; the last group may be shorter."""
-    return np.maximum.reduceat(level, np.arange(0, level.shape[0], k), axis=0) if k > 1 else level
-
-
-def prepare_display(image: SonarImage) -> Display:
-    level = image.level_db().astype(np.float32)
-    levels = {k: merge_rows(level, k) for k in (1, 2, 4, 8, 16) if k == 1 or level.shape[0] // k >= 200}
-    r, u = image.range_m, image.sin_bearing
-    pixel = r[-1] * (u[-1] - u[0]) / GRID_WIDTH
-    k = max(1, int(pixel / (r[1] - r[0])))
-    k = min(k, max(1, r.size // 50))
-    coarse = merge_rows(level, k)
-    centers = r[0] + (np.arange(coarse.shape[0]) * k + (k - 1) / 2) * (r[1] - r[0])
-    grid, x, y = scan_convert(replace(image, range_m=centers), GRID_WIDTH, values=coarse)
-    return Display(levels, grid.astype(np.float32), np.hypot(x[:, None], y[None]).astype(np.float32), x, y)
+def quantity_label(quantity: str) -> str:
+    """Color scale of an image that does not show a level."""
+    return tr("Coherence (dB, 0 is fully coherent)") if quantity == "coherence" else tr("Pseudospectrum (dB)")
 
 
 def check_cells(c) -> tuple[str, str, str, str, str]:
@@ -113,7 +87,7 @@ class ImagingView(QtWidgets.QWidget):
 
     def _build_plot(self) -> None:
         self.canvas = pg.GraphicsLayoutWidget()
-        self.axis = _BearingAxis("bottom")
+        self.axis = BearingAxis("bottom")
         self.plain_axis = pg.AxisItem("bottom")
         self.plot = self.canvas.addPlot(axisItems={"bottom": self.plain_axis})
         for side in ("left", "bottom"):
@@ -265,16 +239,15 @@ class ImagingView(QtWidgets.QWidget):
             return
         self.display = display
         self.stack.setCurrentIndex(1)
+        self.scale.setEnabled(image.calibrated)
         self._auto_level()
         self._draw_image()
 
     def _offset(self, r: np.ndarray) -> np.ndarray | float:
         """dB added to the received level for the chosen color scale."""
-        if self.scale.currentData() == RECEIVED:
+        if self.scale.currentData() == RECEIVED or not self.results.image.calibrated:
             return 0.0
-        alpha = self.results.ping.truth.absorption_db_per_km / 1e3
-        r = np.maximum(r, 0.1)
-        return (40 * np.log10(r) + 2 * alpha * r - self.results.cfg.transmitter.source_level_db).astype(np.float32)
+        return strength_offset(self.results.cfg, self.results.ping, r)
 
     def _rows(self, k: int) -> np.ndarray:
         r = self.results.image.range_m
@@ -320,8 +293,11 @@ class ImagingView(QtWidgets.QWidget):
         if self.display is None:
             return
         d, r = self.display, self.results.image.range_m
-        label = tr("Apparent target strength (dB re 1 m\u00b2)") if self.scale.currentData() == STRENGTH else \
+        image = self.results.image
+        label = quantity_label(image.quantity) if not image.calibrated else \
+            tr("Apparent target strength (dB re 1 m\u00b2)") if self.scale.currentData() == STRENGTH else \
             tr("Received level (dB re 1 \u03bcPa)")
+        self.plot.setTitle(tr(ALGORITHMS[image.method].name, "choice"), color=theme.TEXT, size="10pt")
         self.bar.getAxis("left").setLabel(label)
         self.bar.getAxis("left").enableAutoSIPrefix(False)
         if self.cartesian:
@@ -446,6 +422,8 @@ class ImagingView(QtWidgets.QWidget):
         notes = []
         if self.results and self.results.image is not None:
             cfg = self.results.cfg
+            if self.results.image.method != "das":
+                notes.append(tr("These measurements always use delay-and-sum. The Compare tab measures the other algorithms."))
             if cfg.reverberation.enabled:
                 notes.append(tr("Seafloor reverberation counts as background here, so SNR lies below the noise-only theory. "
                              "Golden reference checks compare the two without reverberation."))
@@ -475,4 +453,4 @@ class ImagingView(QtWidgets.QWidget):
         self.tabs.setCurrentIndex(1)
 
 
-__all__ = ["ImagingView", "check_cells", "prepare_display"]
+__all__ = ["BearingAxis", "ImagingView", "check_cells", "merge_rows", "prepare_display"]

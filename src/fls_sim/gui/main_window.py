@@ -1,4 +1,4 @@
-"""Main window: configuration on the left, three tabs in the center, status and log below."""
+"""Main window: configuration on the left, five tabs in the center, status and log below."""
 
 from __future__ import annotations
 
@@ -11,19 +11,22 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import QSettings, Qt, QTimer, Slot
 
 from .. import __version__
-from ..core.api import ConfigError, SimConfig, export, load_config, save_config, warm_up
+from ..core.api import ALGORITHMS, ConfigError, SimConfig, export, load_config, save_config, warm_up
 from ..core.config.presets import PRESETS
 from . import tasks
 from .dialogs import ExportDialog
 from .i18n import LANGUAGES, tr, tr_message
 from .panels.config_panel import ConfigPanel
 from .state import AppState, Results
+from .views.compare import CompareView
 from .views.imaging import ImagingView, check_cells
 from .views.scene import SceneView
+from .views.scene3d import Scene3DView
 from .views.waveform import WaveformView
 from .workers import LatestJob, TaskRunner
 
 RUN, VERIFY, GOLDEN, EXPORT = "Simulation", "Verification", "Golden reference checks", "Export"
+COMPARE, MATLAB = "Comparison", "MATLAB export"
 
 
 def _config_filter() -> str:
@@ -47,10 +50,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene = SceneView(self.state)
         self.waveforms = WaveformView(self.state)
         self.imaging = ImagingView(self.state)
+        self.compare_view = CompareView(self.state)
+        self.scene3d = Scene3DView(self.state)
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.addTab(self.scene, tr("Scene"))
+        self.tabs.addTab(self.scene3d, tr("3D scene"))
         self.tabs.addTab(self.waveforms, tr("Waveforms"))
         self.tabs.addTab(self.imaging, tr("Imaging"))
+        self.tabs.addTab(self.compare_view, tr("Compare"))
         self.log_box = QtWidgets.QPlainTextEdit(readOnly=True)
         self.log_box.setMaximumBlockCount(5000)
         self.log_box.setAccessibleName(tr("Log"))
@@ -73,7 +80,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.panel.validityChanged.connect(self._refresh_actions)
         self.panel.targets.selected.connect(self.scene.set_selected)
+        self.panel.targets.selected.connect(self.scene3d.set_selected)
         self.scene.targetClicked.connect(self._target_clicked)
+        self.scene3d.targetClicked.connect(self._target_clicked)
+        self.scene.job.done.connect(self.scene3d.set_preview)
+        self.compare_view.runRequested.connect(self.compare)
+        self.compare_view.matlabRequested.connect(self.export_matlab)
+        self.compare_view.parameterEdited.connect(self.panel.set_value)
+        self.compare_view.imageReady.connect(lambda q: self.scene3d.add_image(q.cfg, q.ping, q.image, q.display))
         self.state.configChanged.connect(self._config_changed)
         self.state.resultsChanged.connect(self._refresh_actions)
         self.state.staleChanged.connect(self.stale.setVisible)
@@ -83,6 +97,7 @@ class MainWindow(QtWidgets.QMainWindow):
         row = self.panel.targets.row
         if row >= 0:
             self.scene.set_selected(self.panel.targets.items[row]["id"])
+            self.scene3d.set_selected(self.panel.targets.items[row]["id"])
         self._restore_layout()
         self._config_changed(self.state.cfg)
         self._refresh_actions()
@@ -114,6 +129,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.act_run = self._action(tr("Run"), self.run, "F5", tr("Simulate one ping"))
         self.act_verify = self._action(tr("Verify"), self.verify, "F6", tr(
             "Matched filter, beamform and measure every target; simulates first if needed"))
+        self.act_compare = self._action(tr("Compare"), self.compare, "F7", tr(
+            "Image the same ping with every algorithm ticked in the Compare tab; simulates first if needed"))
+        self.act_matlab = self._action(tr("Export MATLAB code..."), self.export_matlab, None, tr(
+            "Write the algorithms as MATLAB files together with the data of this ping"))
         self.act_golden = self._action(tr("Golden reference checks"), self.golden, "Ctrl+F6",
                                        tr("Test this array and pulse against theory; takes a minute or more"))
         self.act_cancel = self._action(tr("Cancel"), self.runner.cancel, "Esc", tr("Stop the running task"))
@@ -127,11 +146,11 @@ class MainWindow(QtWidgets.QMainWindow):
             scenarios.addAction(self._action(tr(name.replace("_", " ").capitalize()), partial(self.load_preset, name)))
         file.addActions([self.act_save, self.act_save_as])
         file.addSeparator()
-        file.addAction(self.act_export)
+        file.addActions([self.act_export, self.act_matlab])
         file.addSeparator()
         file.addAction(self.act_quit)
         task = self.menuBar().addMenu(tr("Run"))
-        task.addActions([self.act_run, self.act_verify, self.act_golden])
+        task.addActions([self.act_run, self.act_verify, self.act_compare, self.act_golden])
         task.addSeparator()
         task.addAction(self.act_cancel)
         self._build_language_menu()
@@ -147,6 +166,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addAction(self.act_run)
         bar.widgetForAction(self.act_run).setObjectName("primary")
         bar.addAction(self.act_verify)
+        bar.addAction(self.act_compare)
         bar.addAction(self.act_golden)
         bar.addAction(self.act_cancel)
         stretch = QtWidgets.QWidget()
@@ -218,7 +238,8 @@ class MainWindow(QtWidgets.QMainWindow):
     @Slot()
     def _refresh_actions(self, *_) -> None:
         busy, ok = self.runner.busy, self.panel.valid
-        for a in (self.act_run, self.act_verify, self.act_golden):
+        for a in (self.act_run, self.act_verify, self.act_compare, self.act_matlab, self.act_golden, self.compare_view.start,
+                  self.compare_view.matlab):
             a.setEnabled(ok and not busy)
         self.act_save.setEnabled(ok)
         self.act_save_as.setEnabled(ok)
@@ -250,10 +271,44 @@ class MainWindow(QtWidgets.QMainWindow):
         self.panel.commit()
         if not self.panel.valid:
             return
+        self.runner.start(VERIFY, partial(tasks.closed_loop, self.state.cfg, self._usable_ping()))
+
+    def _usable_ping(self):
+        """The last ping, if only imaging settings changed since."""
         cfg, old = self.state.cfg, self.state.results
         same_signal = old is not None and old.cfg.model_dump(exclude={"imaging", "output", "name"}) == \
             cfg.model_dump(exclude={"imaging", "output", "name"})
-        self.runner.start(VERIFY, partial(tasks.closed_loop, cfg, old.ping if same_signal else None))
+        return old.ping if same_signal else None
+
+    def compare(self) -> None:
+        self.panel.commit()
+        if not self.panel.valid or self.runner.busy:
+            return
+        self.tabs.setCurrentWidget(self.compare_view)
+        view, cfg, ping = self.compare_view, self.state.cfg, self._usable_ping()
+        if not view.checked():
+            self.log(tr("Tick at least one algorithm in the Compare tab."))
+            return
+        methods = view.wanted(cfg, ping)
+        if not methods:
+            self.log(tr("Every ticked algorithm already has an image for these settings."))
+            return
+        self.runner.start(COMPARE, partial(tasks.compare, cfg, ping, methods, view.imageReady.emit))
+
+    def export_matlab(self) -> None:
+        self.panel.commit()
+        if not self.panel.valid or self.runner.busy:
+            return
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self, tr("Folder for the MATLAB files"),
+                                                            str(self.settings.value("matlab_folder", "")))
+        if folder:
+            self.settings.setValue("matlab_folder", folder)
+            self.start_matlab(Path(folder))
+
+    def start_matlab(self, folder: Path) -> None:
+        cfg = self.state.cfg
+        methods = self.compare_view.checked() or [cfg.imaging.beamformer.method]
+        self.runner.start(MATLAB, partial(tasks.matlab, cfg, self._usable_ping(), methods, folder))
 
     def golden(self) -> None:
         self.panel.commit()
@@ -309,7 +364,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.log(tr("{name} finished in {took:.1f} s.", name=shown, took=took))
             {RUN: self._show_results, VERIFY: self._show_results, GOLDEN: self._show_report,
-             EXPORT: self._show_export}[name](result)
+             EXPORT: self._show_export, COMPARE: self._show_comparison, MATLAB: self._show_matlab}[name](result)
         self._refresh_actions()
 
     def _show_failure(self, name: str, message: str) -> None:
@@ -336,6 +391,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tabs.setCurrentWidget(self.imaging if r.image is not None else self.waveforms)
         if r.image is not None:
             self.imaging.tabs.setCurrentIndex(0)
+
+    def _show_comparison(self, r: Results) -> None:
+        if self.state.results is None or self.state.results.ping is not r.ping:
+            self.state.set_results(r)
+        names = ", ".join(tr(ALGORITHMS[k].name, "choice") for k in self.compare_view.shown())
+        self.log("  " + tr("Images: {names}", names=names))
+
+    def _show_matlab(self, result) -> None:
+        r, files = result
+        if self.state.results is None or self.state.results.ping is not r.ping:
+            self.state.set_results(r)
+        self.log("  " + tr("{count} files in {folder}. Open {name} in MATLAB and press Run.", count=len(files),
+                           folder=files[0].parent, name=files[0].name))
 
     def _show_report(self, report) -> None:
         for c in report.checks:
@@ -433,6 +501,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.clock.stop()
         self.hide()                  # a first-start compilation may still need a moment to end
         self.runner.shutdown()
-        for job in (self.scene.job, self.waveforms.job, self.imaging.job, self.warmer):
+        for job in (self.scene.job, self.scene3d.job, self.waveforms.job, self.imaging.job, self.warmer):
             job.wait(60_000)
         e.accept()

@@ -53,6 +53,13 @@ Language menu changes it from the next start. The command line and exported file
 See [docs/gui_guide.md](docs/gui_guide.md). The interface only calls `fls_sim.core.api`; `core/` has no Qt
 dependency, and a test enforces that.
 
+## Beamforming algorithms
+
+28 algorithms image the same ping: focused, shaded, FFT and subband beamforming, coherence factors, DMAS, SLSC,
+deconvolution, MVDR and its relatives, MUSIC, ESPRIT, IAA, SBL and compressed sensing. All have adjustable parameters where
+the method has any, and all can be exported as MATLAB files. The **Compare** tab shows images, cuts and numbers side by side.
+See [docs/beamformers.md](docs/beamformers.md).
+
 ## Command line
 
 ```bash
@@ -62,6 +69,9 @@ fls-sim run shadow_demo -o out --image --measure
 fls-sim run baseline --set waveform.kind=hfm --set receiver.adc.bits=24 -o out
 fls-sim batch golden_reference --vary environment.self_noise_db=50,60 --seeds 5 -o runs
 fls-sim export out -o out_bin --format bin --dtype int32 --endian big
+fls-sim compare shadow_demo -m das,cf,mvdr -o cmp   # image one ping with several beamformers; -m all for all 28
+fls-sim matlab shadow_demo -m das,mvdr -o code  # the same algorithms as MATLAB files, with the data of one ping
+fls-sim beamformers                             # names and parameters of the algorithms
 fls-sim config baseline -o my_scene.yaml        # full configuration file to edit
 ```
 
@@ -109,6 +119,7 @@ format cannot hold a variable above 2 GB; use `.bin` for longer records.
    pulse spectra. Both use exact spherical, moving two-way delays, and each checks the other.
 3. `receiver/` adds element errors and noise, then applies sensitivity, bandpass, TVG and the ADC.
 4. `processing/` undoes the known receiver chain, compresses the pulse and beamforms with true delays.
+   `beamforming/` holds the other algorithms.
 5. `verify/` compares range, bearing, sidelobes, SNR, speckle, shadow, noise and memory with theory.
 6. `gui/` edits the configuration, runs the engine in a worker thread and draws the results.
 

@@ -86,6 +86,14 @@ class ConfigPanel(QtWidgets.QWidget):
         self.targets.load(self.data["targets"])
         self._validate()
 
+    def set_value(self, path: Path, value: Any) -> None:
+        """Change one field from another view."""
+        for f in self.forms:
+            if path in f.editors:
+                f.editors[path].set_value(value)
+                f.refresh_visibility()
+        self._on_edit(path, value)
+
     def commit(self) -> None:
         """Take over a value that is still being typed."""
         w = QtWidgets.QApplication.focusWidget()

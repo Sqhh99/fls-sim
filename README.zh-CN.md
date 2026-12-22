@@ -46,6 +46,12 @@ fls-sim-gui --lang zh               # en、ja 或 zh，仅对本次运行有效
 界面支持英文、日文和简体中文，默认跟随系统语言；可在“语言 (Language)”菜单中更改，下次启动时生效。命令行输出和导出的文件始终为英文。
 详见[界面使用指南](docs/gui_guide.zh-CN.md)。
 
+## 波束形成算法
+
+28 种算法可对同一次 ping 成像：聚焦、加权、FFT 和子带波束形成，相干因子、DMAS、SLSC、反卷积、MVDR 及其变体、MUSIC、ESPRIT、IAA、
+SBL 和压缩感知。算法参数可调，全部算法均可导出为 MATLAB 文件。“**对比**”标签页并排显示图像、剖面和数值。
+详见[算法说明（英文）](docs/beamformers.md)。
+
 ## 命令行
 
 ```bash
@@ -54,6 +60,9 @@ fls-sim run configs/baseline.yaml -o out        # 一次 ping：ping.mat、groun
 fls-sim run shadow_demo -o out --image --measure
 fls-sim batch golden_reference --vary environment.self_noise_db=50,60 --seeds 5 -o runs
 fls-sim export out -o out_bin --format bin --dtype int32 --endian big
+fls-sim compare shadow_demo -m das,cf,mvdr -o cmp   # 用多种波束形成器对同一次 ping 成像；-m all 表示全部 28 种
+fls-sim matlab shadow_demo -m das,mvdr -o code  # 将相同算法导出为 MATLAB 文件，并附一次 ping 的数据
+fls-sim beamformers                             # 算法名称与参数
 fls-sim config baseline -o my_scene.yaml        # 可供编辑的完整配置文件
 ```
 

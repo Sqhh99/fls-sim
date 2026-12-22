@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...core.api import ALGORITHMS, algorithms_using
 from ..i18n import tr
 
 LABELS = {
@@ -28,8 +29,20 @@ LABELS = {
     "iq_enabled": "Produce IQ", "iq_sample_rate_hz": "IQ sampling rate", "custom_csv": "Coherence matrix",
     "correlated_fraction": "Correlated share", "band_hz": "Noise band", "memory_cap_mb": "Memory limit",
     "tolerance": "Kernel tolerance", "single_precision_accumulation": "Single precision sums", "num_beams": "Beams",
-    "range_step_m": "Range step", "array_shading": "Array shading", "taylor_sll_db": "Taylor sidelobes",
+    "range_step_m": "Range step", "array_shading": "Array shading", "taylor_sll_db": "Sidelobe level",
     "range_window": "Range window", "seed": "Random seed", "name": "Name", "source_level_db": "Source level",
+    "beamformer": "Beamformer", "method": "Algorithm", "shaded_window": "Window", "shaded_sll_db": "Sidelobe level",
+    "fft_wideband": "Wideband steering", "fft_padding": "FFT padding", "subband_count": "Subbands",
+    "subband_zones": "Focus zones", "cf_exponent": "CF exponent", "gcf_cutoff": "Cutoff M0",
+    "pcf_sensitivity": "Phase sensitivity", "scf_exponent": "SCF exponent", "wiener_exponent": "Noise exponent",
+    "pdas_root": "Root p", "slsc_max_lag": "Largest lag", "slsc_kernel": "Range kernel", "nsi_offset": "Weight offset",
+    "rl_iterations": "Iterations", "clean_iterations": "Components", "clean_gain": "Loop gain",
+    "clean_beam": "Clean beam width", "lca_steering": "Window steering", "adaptive_channels": "Channels",
+    "subarray_fraction": "Subarray length", "range_average": "Range averaging", "forward_backward": "Forward-backward",
+    "diagonal_loading": "Diagonal loading", "rcb_uncertainty": "Steering uncertainty", "esb_threshold": "Eigenvalue threshold",
+    "subspace_sources": "Echoes per point", "imap_iterations": "Iterations", "iaa_iterations": "Iterations",
+    "sbl_iterations": "Iterations", "sbl_noise_db": "Assumed noise", "l1_weight": "Sparsity weight",
+    "l1_iterations": "Iterations", "omp_sources": "Echoes per row",
 }
 
 CHOICES = {
@@ -41,6 +54,7 @@ CHOICES = {
     "horizontal": "Horizontal", "vertical": "Vertical", "white": "White", "isotropic": "Isotropic", "custom": "Custom matrix",
     "auto": "Automatic", "torch": "PyTorch (GPU)", "numba": "Numba (CPU)", "numpy": "NumPy (CPU)",
     "first_order": "1 + 2v/c", "exact": "(c + v)/(c - v)", "hann": "Hann", "taylor": "Taylor",
+    "hamming": "Hamming", "blackman": "Blackman", "chebyshev": "Chebyshev", **{a.key: a.name for a in ALGORITHMS.values()},
 }
 
 # Text shown when an optional number is switched off.
@@ -69,7 +83,10 @@ SHOW_WHEN = {
     ("reverberation", "k_patch_sin"): (("reverberation", "statistics"), {"k"}),
     ("noise_field", "custom_csv"): (("noise_field", "coherence"), {"custom"}),
     ("noise_field", "correlated_fraction"): (("noise_field", "coherence"), {"isotropic", "custom"}),
-    ("imaging", "taylor_sll_db"): (("imaging", "array_shading"), {"taylor"}),
+    ("imaging", "taylor_sll_db"): (("imaging", "array_shading"), {"taylor", "chebyshev"}),
+    **{("imaging", "beamformer", p): (("imaging", "beamformer", "method"), algorithms_using(p))
+       for a in ALGORITHMS.values() for p in a.params},
+    ("imaging", "beamformer", "shaded_sll_db"): (("imaging", "beamformer", "shaded_window"), {"taylor", "chebyshev"}),
     ("compute", "device"): (("compute", "backend"), {"torch"}),
     ("target", "dimensions_m"): (("target", "shape"), {"sphere", "box", "cylinder"}),
     ("target", "heading_deg"): (("target", "shape"), {"box", "cylinder"}),

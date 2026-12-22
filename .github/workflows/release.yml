@@ -75,6 +75,10 @@ jobs:
           fi
           "$bin/fls-sim" run golden_reference -o out --image --measure | tee log.txt
           grep "backend numba" log.txt
+          "$bin/fls-sim" compare out -m das,cf,mvdr -o compared -q
+          test -f compared/mvdr.npz
+          "$bin/fls-sim" matlab out -m all -o code -q
+          test -f code/bf_mvdr.m && test -f code/ping.mat
           for lang in en ja zh; do
             "$bin/fls-sim-gui" golden_reference --lang $lang --smoke-test
             echo "interface in $lang: ok"

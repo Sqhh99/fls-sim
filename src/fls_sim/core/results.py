@@ -92,11 +92,19 @@ class SonarImage:
     data: np.ndarray                # (ranges, beams) complex64, peak pressure in uPa referred to one element
     range_m: np.ndarray
     sin_bearing: np.ndarray
+    method: str = "das"
+    quantity: str = "pressure"      # or "coherence", "pseudospectrum": then ``data`` is not a pressure
+    elapsed_s: float = 0.0          # time of the beamformer alone
+
+    @property
+    def calibrated(self) -> bool:
+        """True if the image can be read as a level."""
+        return self.quantity == "pressure"
 
     @property
     def bearing_deg(self) -> np.ndarray:
         return np.degrees(np.arcsin(self.sin_bearing))
 
     def level_db(self) -> np.ndarray:
-        """RMS level in dB re 1 uPa."""
-        return 20 * np.log10(np.maximum(np.abs(self.data), 1e-12)) - 10 * np.log10(2)
+        """RMS level in dB re 1 uPa. Coherence and pseudospectra are plain dB."""
+        return 20 * np.log10(np.maximum(np.abs(self.data), 1e-12)) - (10 * np.log10(2) if self.calibrated else 0.0)

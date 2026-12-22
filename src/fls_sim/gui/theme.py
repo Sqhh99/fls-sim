@@ -14,6 +14,8 @@ ACCENT, ACCENT_SOFT = "#0b63ce", "#e3eefb"
 GOOD, WARNING, BAD = "#1a7f37", "#8a5a00", "#b42318"
 TARGET, SHADOW, SONAR = "#c2410c", "#39424e", "#0b63ce"
 TRACE = "#0b63ce"
+# Lines that are told apart by color: a fixed order that stays distinct with color vision deficiencies.
+SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 
 _CHEVRON = (Path(__file__).parent / "assets" / "chevron.svg").as_posix()
 
@@ -27,6 +29,9 @@ QToolBar QToolButton:hover, QPushButton:hover {{ border-color: {ACCENT}; }}
 QToolBar QToolButton:disabled, QPushButton:disabled {{ color: #9aa3ae; background: {BACKGROUND}; }}
 QToolButton#primary {{ background: {ACCENT}; border-color: {ACCENT}; color: white; font-weight: 600; }}
 QToolButton#primary:disabled {{ background: #a9c6ea; border-color: #a9c6ea; color: white; }}
+QPushButton#primary {{ background: {ACCENT}; border-color: {ACCENT}; color: white; font-weight: 600; }}
+QPushButton#primary:disabled {{ background: #a9c6ea; border-color: #a9c6ea; color: white; }}
+QTreeWidget {{ background: {SURFACE}; border: 0; selection-background-color: {ACCENT_SOFT}; selection-color: {TEXT}; }}
 QToolButton#sectionHeader {{ background: transparent; border: 0; padding: 8px 6px; font-weight: 600; text-align: left; }}
 QToolButton#sectionHeader:hover {{ color: {ACCENT}; }}
 QFrame#section {{ background: {SURFACE}; border: 0; border-bottom: 1px solid {BORDER}; }}

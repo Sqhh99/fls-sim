@@ -15,19 +15,22 @@ from pydantic import BaseModel  # noqa: E402
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 import fls_sim  # noqa: E402
+from fls_sim.core.api import ALGORITHMS, FAMILIES  # noqa: E402
 from fls_sim.core.config import SimConfig  # noqa: E402
 from fls_sim.core.config.models import TargetConfig  # noqa: E402
 from fls_sim.core.config.presets import PRESETS  # noqa: E402
 from fls_sim.gui import i18n, main_window, theme  # noqa: E402
 from fls_sim.gui.locales import ja, zh  # noqa: E402
 from fls_sim.gui.panels import labels, targets  # noqa: E402
-from fls_sim.gui.views import imaging, waveform  # noqa: E402
+from fls_sim.gui.views import compare, imaging, scene3d, waveform  # noqa: E402
 
 ROOT = Path(fls_sim.__file__).parent
 CATALOGS = pytest.mark.parametrize("catalog", [ja, zh], ids=["ja", "zh"])
 # Names and symbols that are the same in every language.
 SAME = {"LFM", "HFM", "CW", "Thorp", "Francois-Garrison", "Hann", "Taylor", "PyTorch (GPU)", "Numba (CPU)", "NumPy (CPU)",
-        "1 + 2v/c", "(c + v)/(c - v)", "pH", "Viridis", "Inferno", "Cividis", "TS (dB)", ""}
+        "1 + 2v/c", "(c + v)/(c - v)", "pH", "Viridis", "Inferno", "Cividis", "TS (dB)", "", "Hamming", "Blackman", "Chebyshev",
+        "CF-DAS", "GCF-DAS", "PCF-DAS", "SCF-DAS", "DMAS", "DS-DMAS", "p-DAS", "SLSC", "CLEAN", "MVDR (Capon)", "APES", "ESB-MVDR",
+        "MUSIC", "ESPRIT", "iMAP", "IAA", "SBL", "OMP"}
 # Raised for programming errors or by the command line, never shown in the interface.
 INTERNAL = ("unknown kernel", "unknown source", "override ", "unknown configuration field", "not valid ", "7 is not an exported ping",
             "7 holds 7 values", "ping.mat holds no", "no passband ping.bin")
@@ -65,7 +68,9 @@ def interface_texts() -> set[str]:
     out |= set(labels.LABELS.values()) | set(labels.EMPTY.values()) | {a for v in labels.AXES.values() for a in v}
     out |= set(targets.COLUMNS) | set(waveform.MODES) | set(theme.colormaps())
     out |= {imaging.CARTESIAN, imaging.POLAR, imaging.RECEIVED, imaging.STRENGTH}
-    out |= {main_window.RUN, main_window.VERIFY, main_window.GOLDEN, main_window.EXPORT}
+    out |= {main_window.RUN, main_window.VERIFY, main_window.GOLDEN, main_window.EXPORT, main_window.COMPARE, main_window.MATLAB}
+    out |= set(FAMILIES) | {a.summary for a in ALGORITHMS.values()}
+    out |= {compare.OWN_PEAK, compare.COMMON} | set(compare.COLUMNS) | set(compare.TIPS) | set(scene3d.VIEWS)
     out |= {n.replace("_", " ").capitalize() for n in PRESETS}
     out |= {"off", "relative"} | {SimConfig.model_fields[n].description for n in ("name", "seed")}
 

@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 
 from pydantic import BaseModel  # noqa: E402
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 import fls_sim  # noqa: E402
 from conftest import merged  # noqa: E402
@@ -352,3 +352,181 @@ def test_program_starts_and_ends_cleanly():
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     assert out.returncode == 0, out.stderr
     assert "Traceback" not in out.stderr
+
+
+# --------------------------------------------------------------------------- comparison and 3D scene
+
+def test_compare_images_the_ticked_algorithms(window, app):
+    view = window.compare_view
+    view.set_checked(["das", "cf", "slsc"])
+    window.compare()
+    assert window.tabs.currentWidget() is view
+    wait(app, lambda: not window.runner.busy and len(view._plots) == 3)
+    assert view.shown() == ["das", "cf", "slsc"] and view.table.rowCount() == 3
+    assert view.target.currentText() == "T1" and view.table.columnCount() == 10
+    ping = window.state.results.ping
+    assert not window.stale.isVisible() and window.state.results.image is None
+
+    # A parameter edited here reaches the configuration, and only its algorithm is imaged again.
+    view.select("cf")
+    path = ("imaging", "beamformer", "cf_exponent")
+    assert not view.form.editors[path].isHidden() and view.form.editors[("imaging", "beamformer", "rl_iterations")].isHidden()
+    edit(view.form, path, 2.0)
+    assert window.state.cfg.imaging.beamformer.cf_exponent == 2.0
+    assert view.wanted(window.state.cfg, ping) == ["cf"] and view.nodes["cf"].text(1) == "changed"
+    before = {k: q.image for k, q in view.items.items()}
+    window.compare()
+    wait(app, lambda: not window.runner.busy and view.items["cf"].image is not before["cf"])
+    assert view.items["das"].image is before["das"] and view.items["das"].ping is ping
+    assert not window.runner.busy and not view.wanted(window.state.cfg, ping)
+    window.compare()                                         # nothing to do
+    assert not window.runner.busy
+
+    # The edited value is also shown in the panel on the left, and the other way round.
+    edit(form_with(window, path), path, 1.5)
+    assert view.form.editors[path].value() == 1.5
+
+    # Unticking hides an image without forgetting it; another ping replaces all.
+    view.set_checked(["cf"])
+    wait(app, lambda: list(view._plots) == ["cf"])
+    view.set_checked(["das"])
+    edit(form_with(window, ("seed",)), ("seed",), "77")
+    window.compare()
+    wait(app, lambda: not window.runner.busy and set(view.items) == {"das"} and view.items["das"].ping is not ping)
+
+
+def test_compare_shows_cuts_numbers_and_colors(window, app):
+    view = window.compare_view
+    view.set_checked(["das", "shaded", "music"])
+    window.compare()
+    wait(app, lambda: not window.runner.busy and len(view._plots) == 3)
+    colors = dict(view.colors)
+    assert len(set(colors.values())) == 3
+    view.set_checked(["shaded", "music"])
+    wait(app, lambda: len(view._plots) == 2)
+    assert {k: view.colors[k] for k in ("shaded", "music")} == {k: colors[k] for k in ("shaded", "music")}
+    for key in ("shaded", "music"):
+        (u, a), (r, b) = view._cuts(key)
+        m = view._metrics(key)
+        assert u.size == a.size == 32 and r.size == b.size and a[m.column] == b[m.row] == pytest.approx(0, abs=1e-4)
+    level = {view.table.item(i, 0).text(): view.table.item(i, 2).text() for i in range(view.table.rowCount())}
+    assert level["MUSIC"] == "\u2013" and abs(float(level["Shaded CBF"].replace("\u2212", "-"))) < 3
+    for i in range(view.reference.count()):
+        view.reference.setCurrentIndex(i)
+    for i in range(3):
+        view.tabs.setCurrentIndex(i)
+        app.processEvents()
+    w = view.bearing_cut
+    view.tabs.setCurrentIndex(1)
+    app.processEvents()
+    view._cut_hover(w, w.plotItem.vb.sceneBoundingRect().center())
+    assert view._cross[w][1].isVisible() and "MUSIC" in view._cross[w][1].textItem.toPlainText()
+
+
+def test_imaging_tab_uses_the_chosen_algorithm(window, app):
+    path = ("imaging", "beamformer", "method")
+    edit(form_with(window, path), path, "slsc")
+    assert not form_with(window, path).editors[("imaging", "beamformer", "slsc_max_lag")].isHidden()
+    window.verify()
+    wait(app, lambda: not window.runner.busy and window.imaging.display is not None)
+    assert window.state.results.image.method == "slsc" and not window.imaging.scale.isEnabled()
+    assert "Coherence" in window.imaging.bar.getAxis("left").labelText and window.imaging.top.value() <= 1
+    assert "delay-and-sum" in window.imaging.note.text()
+
+
+def test_matlab_export_from_the_window(window, app, tmp_path):
+    window.compare_view.set_checked(["das", "mvdr"])
+    window.start_matlab(tmp_path / "code")
+    wait(app, lambda: not window.runner.busy)
+    assert "methods = {'das', 'mvdr'};" in (tmp_path / "code" / "run_beamforming.m").read_text()
+    assert (tmp_path / "code" / "ping.mat").exists() and window.state.results is not None
+
+
+def test_projection_agrees_with_the_camera():
+    from fls_sim.gui.views.scene3d import Camera, Projector, clip_near
+
+    camera = Camera(np.array([10.0, 5.0, 20.0]), 40.0, azimuth=30.0, elevation=25.0)
+    right, up, ahead = camera.basis()
+    np.testing.assert_allclose(np.array([right, up, ahead]) @ np.array([right, up, ahead]).T, np.eye(3), atol=1e-12)
+    np.testing.assert_allclose(np.cross(right, up), -ahead, atol=1e-12)          # not mirrored: right, up and toward the viewer
+    view = Projector(camera, 800, 600)
+    np.testing.assert_allclose(view.screen(view.view(camera.center))[0], [400, 300], atol=1e-9)
+    assert view.screen(view.view(camera.center + [0, 0, -2]))[0, 1] < 300        # shallower is higher on the screen
+    # The seafloor under a pixel projects back to that pixel.
+    north, east, far = view.floor_points(20.0, 50)
+    i, j = np.nonzero(np.isfinite(far))
+    pts = np.column_stack([north[i, j], east[i, j], np.full(i.size, 20.0)])
+    np.testing.assert_allclose(view.screen(view.view(pts)), np.column_stack([25 + 50 * j, 25 + 50 * i]), atol=1e-6)
+    cut = clip_near(np.array([[0, 0, -1.0], [1, 0, 3.0], [-1, 0, 3.0]]), 1.0)
+    assert len(cut) == 4 and cut[:, 2].min() == pytest.approx(1.0)
+    assert len(clip_near(np.array([[0, 0, -1.0], [1, 0, -3.0]]), 1.0, closed=False)) == 0
+
+
+def pixels(canvas):
+    image = canvas.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGB32)
+    return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)[..., 2::-1].astype(int)
+
+
+def test_3d_scene_draws_targets_and_the_sonar_image(window, app):
+    window.tabs.setCurrentWidget(window.scene3d)
+    view, canvas = window.scene3d, window.scene3d.canvas
+    wait(app, lambda: canvas.preview is not None)
+    canvas.look("From above")
+    plain = pixels(canvas)
+    (name, at), = canvas._marks
+    x, y = int(at.x()), int(at.y())
+    assert name == "T1" and plain[y, x, 0] > 150 > 100 > plain[y, x, 2]            # the orange target
+    # From above, north is up and east is to the right.
+    assert at.x() > canvas.width() / 2
+
+    clicked = []
+    view.targetClicked.connect(clicked.append)
+    for kind in (QtCore.QEvent.Type.MouseButtonPress, QtCore.QEvent.Type.MouseButtonRelease):
+        button = QtCore.Qt.MouseButton.LeftButton
+        app.sendEvent(canvas, QtGui.QMouseEvent(kind, at, canvas.mapToGlobal(at), button, button, QtCore.Qt.KeyboardModifier.NoModifier))
+    assert clicked == ["T1"]
+
+    window.verify()
+    wait(app, lambda: not window.runner.busy and canvas.drape is not None)
+    assert view.source.currentData() == "das"
+    assert (np.abs(pixels(canvas) - plain).sum(-1) > 60).mean() > 0.1               # the image covers part of the seafloor
+    view.source.setCurrentIndex(0)
+    assert canvas.drape is None
+    for name in ("Overview", "From above", "From the side", "From the sonar"):
+        canvas.look(name)
+        canvas.grab()
+    camera = canvas.camera
+    canvas.orbit(10, -500)
+    assert camera.elevation == 2.0 and camera.eye[2] < canvas.preview.water_depth_m   # stays above the seafloor
+    canvas.zoom(1e-9)
+    canvas.pan(30, 40)
+    canvas.grab()
+    view.stretch.setValue(40)
+    assert canvas.stretch == 4.0
+    canvas.grab()
+
+
+def test_3d_scene_handles_every_preset(window, app):
+    for cfg in (baseline(), shadow_demo(), merged(shadow_demo(), platform={"position_ned_m": (0.0, 0.0, 19.9), "pitch_deg": -60.0},
+                                                   transmitter={"vertical_beamwidth_deg": None, "horizontal_sector_deg": None})):
+        window.scene3d.set_preview(scene_preview(cfg))
+        for name in ("Overview", "From above", "From the side", "From the sonar"):
+            window.scene3d.canvas.look(name)
+            assert pixels(window.scene3d.canvas).std() > 3
+
+
+def test_cancelling_a_comparison_keeps_finished_images(window, app):
+    view = window.compare_view
+    view.set_checked(["das"])
+    window.compare()
+    wait(app, lambda: not window.runner.busy and list(view._plots) == ["das"])
+    done, ping = view.items["das"], window.state.results.ping
+    view.set_checked(["das", "cf", "sbl", "iaa"])
+    window.compare()
+    window.act_cancel.trigger()
+    wait(app, lambda: not window.runner.busy)
+    assert view.items["das"] is done and window.state.results.ping is ping
+    assert len(view.items) < 4
+    window.compare()                                          # the rest can be finished later
+    wait(app, lambda: not window.runner.busy and len(view._plots) == 4)
+    assert view.items["das"] is done

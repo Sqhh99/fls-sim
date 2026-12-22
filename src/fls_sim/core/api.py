@@ -1,13 +1,15 @@
 """Public entry points shared by the CLI, the GUI and scripts."""
 
+from .beamforming.registry import ALGORITHMS, FAMILIES, Algorithm, algorithms_using
 from .config import ConfigError, SimConfig, load_config, save_config
 from .engine import prepare, simulate
-from .export import export, load_ping
-from .processing.imaging import form_image, image_coordinates
+from .export import export, export_matlab, load_ping
+from .processing.imaging import form_image, form_images, image_coordinates, seafloor_drape
 from .processing.scan_convert import scan_convert
 from .progress import CancelToken, ProgressEvent, SimulationCancelled
 from .results import GroundTruth, PingResult, SonarImage
 from .scene.preview import ScenePreview, scene_preview
+from .verify.compare import ImageMetrics, beams_per_cell, measure_image
 from .verify.suite import SceneMeasurement, VerificationReport, golden_scene, measure, verify
 
 
@@ -32,7 +34,8 @@ def warm_up() -> float:
     return time.perf_counter() - t
 
 
-__all__ = ["CancelToken", "ConfigError", "GroundTruth", "PingResult", "ProgressEvent", "SceneMeasurement",
-           "ScenePreview", "SimConfig", "SimulationCancelled", "SonarImage", "VerificationReport", "export", "form_image",
-           "golden_scene", "image_coordinates", "load_config", "load_ping", "measure", "prepare", "save_config",
-           "scan_convert", "scene_preview", "simulate", "verify", "warm_up"]
+__all__ = ["ALGORITHMS", "FAMILIES", "Algorithm", "CancelToken", "ConfigError", "GroundTruth", "ImageMetrics", "PingResult",
+           "ProgressEvent", "SceneMeasurement", "ScenePreview", "SimConfig", "SimulationCancelled", "SonarImage",
+           "VerificationReport", "algorithms_using", "beams_per_cell", "export", "export_matlab", "form_image", "form_images",
+           "golden_scene", "image_coordinates", "load_config", "load_ping", "measure", "measure_image", "prepare", "save_config",
+           "scan_convert", "scene_preview", "seafloor_drape", "simulate", "verify", "warm_up"]

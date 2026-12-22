@@ -88,7 +88,7 @@ TEXT = {
     "Coherence": "コヒーレンス", "Correlated share": "相関雑音の割合", "Coherence matrix": "コヒーレンス行列", "Noise band": "雑音帯域",
     "Backend": "バックエンド", "Device": "デバイス", "Memory limit": "メモリ上限", "Kernel tolerance": "カーネル許容誤差",
     "Doppler model": "ドップラーモデル", "Single precision sums": "単精度で加算", "Beams": "ビーム数", "Range step": "距離刻み",
-    "Array shading": "アレイシェーディング", "Taylor sidelobes": "Taylor サイドローブ", "Range window": "距離窓", "Random seed": "乱数シード",
+    "Array shading": "アレイシェーディング", "Range window": "距離窓", "Random seed": "乱数シード",
     "Source level": "音源レベル",
     # choices
     "Linear array": "直線アレイ", "Coordinate table": "座標表", "Omnidirectional": "無指向性", "Cosine": "余弦", "Piston": "ピストン",
@@ -224,8 +224,179 @@ TEXT = {
     "Accumulate in complex64 (saves GPU memory)": "complex64 で加算する（GPU メモリを節約）", "Full bearing width of the image": "画像の方位全幅",
     "Beams, evenly spaced in sine of bearing": "ビーム数。方位の正弦で等間隔", "Nearest image range": "画像の最短距離",
     "Farthest image range": "画像の最長距離", "Range step; empty means one third of the range cell": "距離刻み。空欄は距離分解能の 3 分の 1",
-    "Element weights": "素子の重み", "Taylor sidelobe level below the main lobe": "主ローブに対する Taylor サイドローブの低さ",
     "Extra spectral window in the matched filter": "整合フィルタに追加するスペクトル窓", "Scenario name": "シナリオ名",
+    # comparison
+    "Compare": "比較", "Comparison": "アルゴリズムの比較", "MATLAB export": "MATLAB エクスポート",
+    "Export MATLAB code...": "MATLAB コードをエクスポート...", "MATLAB code...": "MATLAB コード...",
+    "Folder for the MATLAB files": "MATLAB ファイルの保存先フォルダー",
+    "{count} files in {folder}. Open {name} in MATLAB and press Run.":
+        "{folder} に {count} 個のファイルを書き出しました。MATLAB で {name} を開いて実行してください。",
+    "Write the algorithms as MATLAB files together with the data of this ping":
+        "アルゴリズムを MATLAB ファイルとして、この ping のデータと一緒に書き出す",
+    "Image the same ping with every algorithm ticked in the Compare tab; simulates first if needed":
+        "「比較」タブでチェックした全アルゴリズムで同じ ping を画像化する。必要なら先にシミュレートする",
+    "Every ticked algorithm already has an image for these settings.":
+        "チェックしたアルゴリズムの画像は、現在の設定ですべて揃っています。",
+    "Tick algorithms on the left and press Compare. All of them process the same ping.":
+        "左側でアルゴリズムにチェックを入れ、「比較」を押してください。すべて同じ ping を処理します。",
+    "Tick at least one algorithm in the Compare tab.": "「比較」タブで 1 つ以上のアルゴリズムにチェックを入れてください。",
+    "Images: {names}": "画像: {names}", "Images": "画像", "Cuts": "断面", "Numbers": "数値", "Algorithms": "アルゴリズム",
+    "Algorithm": "アルゴリズム", "No parameters.": "パラメーターはありません。", "Use in Imaging tab": "「画像化」タブで使う",
+    "Make this the algorithm of the configuration, used by Verify": "設定のアルゴリズムにして、「検証」で使う", "changed": "変更あり",
+    "others": "その他", "Brightest is": "最大輝度", "Own peak": "各画像のピーク", "Common level": "共通のレベル",
+    "Only {ratio:.1f} beams per resolution cell. Adaptive and sparse methods can miss echoes between beams; {beams} beams or more would show them fully.":
+        "分解能セルあたり {ratio:.1f} ビームしかありません。適応型とスパース型の手法はビーム間のエコーを見落とすことがあります。{beams} ビーム以上にすると完全に表示されます。",
+    "Across bearing, at the range of the peak": "方位方向（ピークの距離）",
+    "Along range, at the bearing of the peak": "距離方向（ピークの方位）", "Relative to the peak (dB)": "ピーク基準 (dB)",
+    "Bearing {b:.2f}°": "方位 {b:.2f}°", "Range {r:.3f} m": "距離 {r:.3f} m",
+    "{name}: range {r:.2f} m, bearing {b:.2f}°, {v:.1f} dB": "{name}: 距離 {r:.2f} m、方位 {b:.2f}°、{v:.1f} dB",
+    "Time (s)": "時間 (s)", "Level error (dB)": "レベル誤差 (dB)", "Range width (mm)": "距離幅 (mm)",
+    "Bearing width (°)": "方位幅 (°)", "Highest sidelobe (dB)": "最大サイドローブ (dB)", "Contrast (dB)": "コントラスト (dB)",
+    "Shadow contrast (dB)": "陰影コントラスト (dB)",
+    "Time of the beamformer alone, without the matched filter": "ビーム形成だけの時間。整合フィルタは含まない",
+    "Peak against the true echo level": "ピークと真のエコーレベルの差", "Peak against the true range": "ピークと真の距離の差",
+    "Peak against the true bearing": "ピークと真の方位の差",
+    "Full width at half amplitude (-6 dB)": "振幅が半分 (-6 dB) になる位置での全幅",
+    "Highest value at the same range outside the main lobe; other echoes count too":
+        "同じ距離で主ローブの外にある最大値。他のエコーも含む",
+    "Peak over the median around the target": "目標周辺の中央値に対するピークの比",
+    "Seafloor beside the shadow over seafloor in the shadow": "陰影の横の海底と陰影内の海底の比",
+    "Coherence (dB, 0 is fully coherent)": "コヒーレンス (dB、0 で完全にコヒーレント)", "Pseudospectrum (dB)": "擬似スペクトル (dB)",
+    "These measurements always use delay-and-sum. The Compare tab measures the other algorithms.":
+        "この計測は常に遅延和を使います。他のアルゴリズムは「比較」タブで計測できます。",
+    # 3D scene
+    "3D scene": "3D シーン", "Overview": "全体", "From above": "真上から", "From the side": "横から", "From the sonar": "ソーナーから",
+    "Seafloor shows": "海底の表示", "no image": "画像なし", "Vertical scale": "縦方向の倍率", "Beam": "ビーム", "Labels": "ラベル",
+    "Drag to turn, Shift+drag to move, scroll to zoom, double-click to reset. Click a target to select it.":
+        "ドラッグで回転、Shift+ドラッグで移動、スクロールで拡大縮小、ダブルクリックで元に戻す。目標をクリックすると選択します。",
+    "compass|N": "北",
+    # algorithms
+    "Beamformer": "ビームフォーマー", "Algorithm that forms the image": "画像を作るアルゴリズム", "Conventional": "従来型",
+    "Coherence-weighted": "コヒーレンス重み付け", "Nonlinear": "非線形", "Deconvolution": "デコンボリューション",
+    "Adaptive and subspace": "適応型と部分空間", "Sparse reconstruction": "スパース再構成", "Focused DAS": "収束 DAS",
+    "Shaded CBF": "シェーディング CBF", "Far-field FFT": "遠距離場 FFT", "Subband CBF": "サブバンド CBF",
+    "Wiener postfilter": "ウィーナーポストフィルタ", "Null subtraction": "ヌル減算", "RL deconvolution": "RL デコンボリューション",
+    "Low-complexity adaptive": "低演算量適応型", "Robust Capon": "ロバスト Capon", "Compressed sensing (L1)": "圧縮センシング (L1)",
+    "Delays every element by the exact spherical path and sums. Accurate at any range and for any array; resolution is limited by the aperture.":
+        "各素子を正確な球面経路で遅延させて加算する。どの距離、どのアレイでも正確。分解能は開口で決まる。",
+    "Delay-and-sum with Chebyshev, Taylor or other element weights. Lower sidelobes for a wider main lobe.":
+        "Chebyshev、Taylor などの素子重みを使う遅延和。サイドローブが下がる代わりに主ローブが広がる。",
+    "Forms all beams with one spatial FFT per frequency, assuming plane waves. Very fast, but defocused at short range and only for evenly spaced elements.":
+        "平面波を仮定し、周波数ごとに 1 回の空間 FFT で全ビームを作る。非常に速いが、近距離ではぼけ、等間隔の素子にしか使えない。",
+    "Steers every subband with its own phase and adds them coherently, with one focus per range zone. Avoids beam squint in frequency-domain systems.":
+        "サブバンドごとに固有の位相で指向させ、コヒーレントに加算する。焦点は距離ゾーンごとに 1 つ。周波数領域システムのビームスクイントを防ぐ。",
+    "Multiplies the beam by the ratio of coherent to total energy across the elements. Strong sidelobe suppression, but weak targets and speckle also lose level.":
+        "素子間のコヒーレントなエネルギーと全エネルギーの比をビームに掛ける。サイドローブを強く抑えるが、弱い目標とスペックルのレベルも下がる。",
+    "Coherence factor that also accepts low spatial frequencies across the focused elements. Keeps more speckle than CF.":
+        "収束後の素子間の低い空間周波数も含めるコヒーレンス係数。CF よりスペックルが残る。",
+    "Weights the beam by the scatter of the phases across the focused elements. Suppresses sidelobes and grating lobes; noisy data can be suppressed too much.":
+        "収束後の素子間の位相のばらつきでビームに重みを付ける。サイドローブとグレーティングローブを抑えるが、雑音の多いデータは抑えすぎることがある。",
+    "Weights the beam by how many focused elements share its sign. Cheap in hardware, but a coarse measure of coherence.":
+        "ビームと符号が一致する収束後の素子の数で重みを付ける。ハードウェアでは安価だが、コヒーレンスの粗い尺度にとどまる。",
+    "Weights the beam by estimated signal power over signal and scaled noise power. Moves between the Wiener filter and the coherence factor.":
+        "推定した信号電力と、信号に縮尺した雑音電力を加えた値との比で重みを付ける。ウィーナーフィルタとコヒーレンス係数の間を移る。",
+    "Sums the signed square roots of all products of two elements. Narrower main lobe and less clutter; levels of speckle are not preserved.":
+        "2 素子の積すべてについて、符号付き平方根を加算する。主ローブが狭まりクラッタが減るが、スペックルのレベルは保たれない。",
+    "Applies DMAS a second time to the partial sums of the first. Stronger clutter suppression than DMAS and darker speckle.":
+        "1 回目の DMAS の部分和にもう一度 DMAS を適用する。DMAS よりクラッタを強く抑え、スペックルは暗くなる。",
+    "Compresses channel amplitudes with a p-th root, sums, and restores the dimension. One number sets the strength of the effect.":
+        "チャネル振幅を p 乗根で圧縮して加算し、次元を元に戻す。1 つの数で効果の強さが決まる。",
+    "Averages the normalized correlation of elements a few positions apart. Clear outlines and shadows in clutter; shows coherence, not echo level.":
+        "数素子離れた素子どうしの正規化相関を平均する。クラッタの中でも輪郭と陰影が明瞭。エコーレベルではなくコヒーレンスを表す。",
+    "Subtracts a beam with a null in the look direction from two beams with a small offset. Very narrow main lobe at almost no cost; speckle turns grainy.":
+        "わずかにずらした 2 本のビームから、注目方向にヌルを持つビームを引く。ほぼ計算量を増やさずに非常に狭い主ローブを得るが、スペックルは粒状になる。",
+    "Richardson-Lucy deconvolution of the beam power with the response of the array. Sharp and robust for a single ping; needs an accurate response.":
+        "アレイの応答を使い、ビーム電力を Richardson-Lucy 法でデコンボリューションする。1 ping でも鋭く安定しているが、正確な応答が必要。",
+    "Repeatedly removes the strongest echo and its sidelobes from every range row, then restores it with a clean beam.":
+        "各距離行から最も強いエコーとそのサイドローブを繰り返し取り除き、クリーンビームで復元する。",
+    "Tries a fixed set of windows at every image point and keeps the one with the least output. Adaptive without matrix inversion.":
+        "画像の各点で決まった窓の組を試し、出力が最小のものを残す。逆行列を使わない適応型。",
+    "Minimizes output power with unit gain in the look direction. High bearing resolution; needs subarray smoothing and diagonal loading for one ping.":
+        "注目方向の利得を 1 に保ち、出力電力を最小にする。方位分解能が高い。1 ping ではサブアレイ平滑化と対角ローディングが必要。",
+    "Like MVDR, but removes the estimated echo from the covariance first. More accurate levels, slightly wider main lobe.":
+        "MVDR に似ているが、推定したエコーを先に共分散から除く。レベルがより正確で、主ローブはやや広い。",
+    "Capon beamformer that finds its own loading from an allowed steering error. Tolerates calibration errors.":
+        "許容する指向誤差から自動でローディング量を決める Capon ビームフォーマー。校正誤差に強い。",
+    "Projects the MVDR weights onto the strongest eigenvectors. Less noise and lower sidelobes than MVDR; dark spots can appear beside strong targets.":
+        "MVDR の重みを最も強い固有ベクトルに射影する。MVDR より雑音とサイドローブが低いが、強い目標の横に暗い点が出ることがある。",
+    "Measures how far the look direction lies from the noise subspace. Very high resolution; shows a pseudospectrum, not a level, and needs the number of echoes.":
+        "注目方向が雑音部分空間からどれだけ離れているかを測る。分解能が非常に高い。レベルではなく擬似スペクトルを表し、エコーの数の指定が必要。",
+    "Computes echo directions from the shift between two subarrays and lights only the image points they fall in. No search grid; needs the number of echoes.":
+        "2 つのサブアレイ間の位相差からエコーの方向を計算し、該当する画像点だけを光らせる。探索グリッドは不要だが、エコーの数の指定が必要。",
+    "Repeated maximum a posteriori estimate of the echo with signal and noise variance taken from the elements themselves. Strong noise suppression; weak speckle disappears.":
+        "信号と雑音の分散を素子データ自体から求め、エコーの最大事後確率推定を繰り返す。雑音を強く抑えるが、弱いスペックルは消える。",
+    "Iterative weighted least squares over all bearings of a range row. High resolution from one snapshot, also for coherent echoes; heavy computation.":
+        "距離行の全方位に対する反復重み付き最小二乗。1 スナップショットでも、コヒーレントなエコーでも高分解能。計算量は大きい。",
+    "Sparse Bayesian learning of the echo power at every bearing. Very low sidelobes and sparse images; heavy computation.":
+        "各方位のエコー電力をスパースベイズ学習で求める。サイドローブが非常に低く疎な画像になるが、計算量は大きい。",
+    "Least squares with a penalty on the sum of amplitudes, solved with FISTA. Few, sharp echoes; levels come out slightly low.":
+        "振幅の和に罰則を付けた最小二乗を FISTA で解く。エコーは少なく鋭い。レベルはやや低めに出る。",
+    "Picks the strongest remaining echo of a range row and refits all of them, one at a time. Fast; needs the number of echoes.":
+        "距離行に残る最も強いエコーを 1 つずつ選び、選んだ全エコーを当てはめ直す。速いが、エコーの数の指定が必要。",
+    # algorithm parameters
+    "Window": "窓関数", "Sidelobe level": "サイドローブレベル",
+    "Sidelobe level below the main lobe for Chebyshev and Taylor weights":
+        "Chebyshev と Taylor の重みでの、主ローブに対するサイドローブの低さ",
+    "Element weights of the delay-and-sum beam and of the methods built on it": "遅延和ビームと、それに基づく手法の素子の重み",
+    "Element weights of the shaded beamformer": "シェーディング付きビームフォーマーの素子の重み", "FFT padding": "FFT のゼロ詰め",
+    "Zero padding of the spatial FFT, as a multiple of the number of elements": "空間 FFT のゼロ詰め。素子数に対する倍率",
+    "Subbands": "サブバンド数",
+    "Subbands that get their own steering phase. 1 is a single-frequency beamformer":
+        "固有の指向位相を持つサブバンドの数。1 で単一周波数のビームフォーマー",
+    "Focus zones": "焦点ゾーン数", "Focus zones between the nearest and farthest range": "最短距離と最長距離の間の焦点ゾーンの数",
+    "Wideband steering": "広帯域の指向",
+    "Use the wavelength of every frequency bin. Off uses the center frequency for the whole band, which shows beam squint":
+        "各周波数ビンの波長を使う。オフでは全帯域に中心周波数を使い、ビームスクイントが見える",
+    "CF exponent": "CF の指数", "Exponent of the coherence factor. 0 leaves the plain sum": "コヒーレンス係数の指数。0 で単純な加算",
+    "Cutoff M0": "カットオフ M0",
+    "Highest spatial frequency M0 that counts as coherent. 0 equals the coherence factor":
+        "コヒーレントとみなす最高の空間周波数 M0。0 でコヒーレンス係数と同じ",
+    "Phase sensitivity": "位相感度",
+    "Sensitivity to phase scatter. 0 leaves the plain sum": "位相のばらつきに対する感度。0 で単純な加算", "SCF exponent": "SCF の指数",
+    "Exponent of the sign coherence. 0 leaves the plain sum": "符号コヒーレンスの指数。0 で単純な加算", "Noise exponent": "雑音の指数",
+    "Noise scale as a power of the number of elements. 0 is the Wiener filter, 1 equals the coherence factor":
+        "雑音の縮尺を素子数のべき乗で表す。0 でウィーナーフィルタ、1 でコヒーレンス係数と同じ",
+    "Root p": "べき根 p",
+    "Root p applied to the amplitude of every channel. 1 leaves the plain sum": "各チャネルの振幅に適用する p 乗根。1 で単純な加算",
+    "Largest lag": "最大ラグ", "Largest element lag in the average": "平均に含める最大の素子ラグ", "Range kernel": "距離カーネル",
+    "Range samples on each side that are correlated together": "まとめて相関を取る両側の距離サンプル数",
+    "Weight offset": "重みのオフセット",
+    "Constant added to the zero-mean weights. Smaller is sharper": "平均ゼロの重みに加える定数。小さいほど鋭い",
+    "Iterations": "反復回数",
+    "Richardson-Lucy iterations. Too many amplify noise": "Richardson-Lucy 法の反復回数。多すぎると雑音が増幅される",
+    "Components": "成分数", "Components removed from every range row": "各距離行から取り除く成分の数", "Loop gain": "ループゲイン",
+    "Share of the peak removed in one step": "1 回に取り除くピークの割合", "Clean beam width": "クリーンビームの幅",
+    "Width of the restored beam relative to the array beam. 0 shows bare components":
+        "アレイのビームに対する復元ビームの幅。0 で成分だけを表示",
+    "Window steering": "窓の指向",
+    "Offset of the steered windows in beamwidths. 0 keeps only centered windows":
+        "指向をずらした窓のずれ。ビーム幅単位。0 で中央の窓だけを使う",
+    "Channels": "チャネル数",
+    "Most channels in the matrix step. Neighboring focused elements are summed to get there":
+        "行列計算での最大チャネル数。隣り合う収束後の素子を加算して減らす",
+    "Subarray length": "サブアレイ長",
+    "Subarray length relative to the channels. Longer is sharper but less robust":
+        "チャネル数に対するサブアレイ長。長いほど鋭いが、安定性は下がる",
+    "Diagonal loading": "対角ローディング",
+    "Loading relative to the mean channel power. Larger is more robust, closer to delay-and-sum":
+        "平均チャネル電力に対するローディング量。大きいほど安定し、遅延和に近づく",
+    "Range averaging": "距離方向の平均",
+    "Range samples on each side averaged into the covariance": "共分散に平均する両側の距離サンプル数",
+    "Forward-backward": "前後方向平均",
+    "Average the covariance forward and backward along the array": "共分散をアレイの前向きと後ろ向きで平均する",
+    "Steering uncertainty": "指向の不確かさ",
+    "Squared steering error allowed, relative to the number of channels": "許容する指向誤差の 2 乗。チャネル数に対する比",
+    "Eigenvalue threshold": "固有値のしきい値",
+    "Eigenvalues above this share of the largest form the signal subspace": "最大固有値に対してこの割合を超える固有値が信号部分空間を作る",
+    "Echoes per point": "点あたりのエコー数", "Echoes assumed at each image point": "画像の各点に仮定するエコーの数",
+    "Iterations. 1 equals the Wiener filter": "反復回数。1 でウィーナーフィルタと同じ",
+    "Iterations of the adaptive approach": "適応的手法の反復回数",
+    "Iterations of the evidence maximization": "エビデンス最大化の反復回数",
+    "Iterations of the FISTA solver": "FISTA ソルバーの反復回数", "Assumed noise": "仮定する雑音",
+    "Assumed noise power relative to the mean power of a range row": "仮定する雑音電力。距離行の平均電力に対する比",
+    "Sparsity weight": "スパース性の重み",
+    "Sparsity weight relative to the strongest beam of a range row": "スパース性の重み。距離行で最も強いビームに対する比",
+    "Echoes per row": "行あたりのエコー数", "Echoes extracted from every range row": "各距離行から取り出すエコーの数",
 }
 
 MESSAGES = {
@@ -280,6 +451,12 @@ MESSAGES = {
     "receiver.iq_sample_rate_hz must be at least 1.4 times the pulse bandwidth": "receiver.iq_sample_rate_hz はパルス帯域幅の 1.4 倍以上である必要があります",
     "target ids must be unique": "目標の ID は重複できません", "the platform must be above the seafloor": "プラットフォームは海底より上にある必要があります",
     # failures
+    "beamforming: {name}": "ビーム形成: {name}",
+    "unknown beamformer {name}": "不明なビームフォーマー {name}",
+    "unknown method {name}": "不明な手法 {name}",
+    "unknown window {name}": "不明な窓関数 {name}",
+    "the FFT beamformer needs evenly spaced elements on a line": "FFT ビームフォーマーには直線上に等間隔で並んだ素子が必要です",
+    "beamformers other than delay-and-sum need at least 2 elements": "遅延和以外のビームフォーマーには 2 個以上の素子が必要です",
     "not enough memory: {msg}": "メモリが不足しています: {msg}",
     "the Doppler spread over one pulse is too large for the spectral kernel": "1 パルス内のドップラー広がりがスペクトルカーネルには大きすぎます",
     "the GPU has too little free memory for the element spectra": "素子スペクトルを格納する GPU メモリが足りません",

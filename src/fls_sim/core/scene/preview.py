@@ -33,6 +33,8 @@ class TargetPreview:
     shadow_range_m: tuple[float, float] | None   # nearest and farthest ground range in shadow
     hidden_by: str | None         # id of the target that blocks this one
     in_view: bool                 # inside the recorded range and the image sector
+    vertices: np.ndarray          # (V, 3) surface of the solid in the world, empty for points
+    faces: list[tuple[int, ...]]  # vertex indices of every flat face
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,8 @@ class ScenePreview:
     seafloor_scatterers: int
     samples: int
     raw_size_mb: float                # float32 passband
+    array_ends_ned: np.ndarray        # (2, 3) first and last element
+    beam_ned: np.ndarray              # (2, K, 3) upper and lower edge of the imaged beam, ends of rays from the sonar
 
 
 def _hull(points: np.ndarray) -> np.ndarray:
@@ -95,9 +99,10 @@ def scene_preview(cfg: SimConfig) -> ScenePreview:
                 span = (float(g.min()), float(g.max()))
         hidden = next((k for k, b in solids.items() if b is not None and k != t.id and b.blocks(tx, p[None])[0]), None)
         forward = float(pose.to_array(p)[0]) > 0
+        vertices, faces = solid.mesh() if solid is not None else (np.empty((0, 3)), [])
         targets.append(TargetPreview(
             t.id, t.name, t.position_ned_m, t.velocity_ned_mps, float(np.linalg.norm(p[:2] - ne)), r, cone, foot, prof,
-            shadow, span, hidden, forward and r <= r_max and abs(cone) <= cfg.imaging.sector_deg / 2))
+            shadow, span, hidden, forward and r <= r_max and abs(cone) <= cfg.imaging.sector_deg / 2, vertices, faces))
 
     scatterers = 0
     rev = cfg.reverberation
@@ -113,4 +118,22 @@ def scene_preview(cfg: SimConfig) -> ScenePreview:
         _sector(ne, az0, np.pi if wide is None else np.radians(min(wide, 360) / 2), 0.0, r_max),
         _sector(ne, az0, np.radians(cfg.imaging.sector_deg / 2), cfg.imaging.min_range_m,
                 min(cfg.imaging.max_range_m, r_max)),
-        targets, scatterers, samples, samples * array.num_elements * 4 / 1e6)
+        targets, scatterers, samples, samples * array.num_elements * 4 / 1e6,
+        pose.to_world(array.positions_a[[int(np.argmin(array.positions_a[:, 1])), int(np.argmax(array.positions_a[:, 1]))]]),
+        _beam_edges(cfg, pose, depth, r_max))
+
+
+def _beam_edges(cfg: SimConfig, pose: ArrayPose, depth: float, r_max: float) -> np.ndarray:
+    """Ends of rays along the upper and lower -3 dB edge of the projector, cut at the surface and the seafloor."""
+    tx = cfg.transmitter
+    half = 0.0 if tx.vertical_beamwidth_deg is None else tx.vertical_beamwidth_deg / 2
+    az = np.radians(np.linspace(-cfg.imaging.sector_deg / 2, cfg.imaging.sector_deg / 2, 37))
+    out = []
+    for edge in (-half, half):
+        el = np.radians(np.clip(tx.vertical_tilt_deg + edge, -90, 90))
+        d = np.stack([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.full(az.size, np.sin(el))], 1) @ pose.rot_wa.T
+        z = float(pose.origin_w[2])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            stop = np.where(d[:, 2] > 1e-9, (depth - z) / d[:, 2], np.where(d[:, 2] < -1e-9, -z / d[:, 2], np.inf))
+        out.append(pose.origin_w + d * np.clip(stop, 0, r_max)[:, None])
+    return np.array(out)

@@ -14,18 +14,38 @@ from ..waveform import Pulse
 
 
 def array_weights(cfg: ImagingConfig, positions_a: np.ndarray) -> np.ndarray:
+    """Element weights of the imaging configuration that sum to 1."""
+    return taper_weights(cfg.array_shading, cfg.taylor_sll_db, positions_a)
+
+
+def taper_weights(kind: str, sll_db: float, positions_a: np.ndarray) -> np.ndarray:
     """Element weights that sum to 1. Tapers follow the element order along the array axis."""
     m = positions_a.shape[0]
-    if cfg.array_shading == "none" or m < 3:
+    if kind == "none" or m < 3:
         w = np.ones(m)
-    elif cfg.array_shading == "hann":
-        w = windows.hann(m + 2)[1:-1]
+    elif kind in ("hann", "hamming", "blackman"):
+        w = getattr(windows, kind)(m + 2)[1:-1]        # without the zeros that Hann and Blackman have at their ends
+    elif kind == "chebyshev":
+        w = _chebyshev(m, sll_db)
+    elif kind == "taylor":
+        nbar = max(4, int(np.ceil(2 * (np.arccosh(10 ** (sll_db / 20)) / np.pi) ** 2 + 0.5)))
+        w = windows.taylor(m, nbar=nbar, sll=sll_db, norm=False)
     else:
-        nbar = max(4, int(np.ceil(2 * (np.arccosh(10 ** (cfg.taylor_sll_db / 20)) / np.pi) ** 2 + 0.5)))
-        w = windows.taylor(m, nbar=nbar, sll=cfg.taylor_sll_db, norm=False)
+        raise ValueError(f"unknown window {kind!r}")
     out = np.empty(m)
     out[np.argsort(positions_a[:, 1], kind="stable")] = w
     return out / out.sum()
+
+
+def _chebyshev(m: int, sll_db: float) -> np.ndarray:
+    """Dolph-Chebyshev weights: every sidelobe lies ``sll_db`` below the main lobe."""
+    x = np.cosh(np.arccosh(10 ** (sll_db / 20)) / (m - 1)) * np.cos(np.pi * np.arange(m) / m)
+    # Chebyshev polynomial of order m - 1, sampled at the frequencies of the DFT.
+    p = np.where(np.abs(x) <= 1, np.cos((m - 1) * np.arccos(np.clip(x, -1, 1))),
+                 np.sign(x) ** (m - 1) * np.cosh((m - 1) * np.arccosh(np.maximum(np.abs(x), 1))))
+    n = np.arange(m) - (m - 1) / 2
+    w = np.cos(2 * np.pi * np.outer(n, np.arange(m)) / m) @ p
+    return w / w.max()
 
 
 def image_delays(positions_a: np.ndarray, tx_a: np.ndarray, r: np.ndarray, u: np.ndarray, c: float) -> np.ndarray:

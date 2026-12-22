@@ -1,4 +1,4 @@
-"""``fls-sim``: run, verify, batch, export and config commands."""
+"""``fls-sim``: run, verify, batch, compare, matlab, beamformers, export and config commands."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
-from ..core.api import (CancelToken, ConfigError, ProgressEvent, SimConfig, SimulationCancelled, export, form_image,
-                        load_config, load_ping, measure, save_config, simulate, verify)
+from ..core.api import (ALGORITHMS, FAMILIES, CancelToken, ConfigError, ProgressEvent, SimConfig, SimulationCancelled,
+                        beams_per_cell, export, export_matlab, form_image, form_images, load_config, load_ping, measure,
+                        measure_image, prepare, save_config, simulate, verify)
 from ..core.config import apply_overrides, config_to_text
 from ..core.config.presets import PRESETS
 from ..core.export import ExportError
@@ -48,10 +49,11 @@ def _load(arg: str | None, default: str, overrides: list[str]) -> SimConfig:
     return apply_overrides(cfg, overrides) if overrides else cfg
 
 
-def _save_image(image, folder: Path) -> Path:
-    path = folder / "image.npz"
+def _save_image(image, folder: Path, name: str = "image") -> Path:
+    path = folder / f"{name}.npz"
     np.savez_compressed(path, level_db=image.level_db().astype(np.float32), range_m=image.range_m,
-                        sin_bearing=image.sin_bearing, bearing_deg=image.bearing_deg)
+                        sin_bearing=image.sin_bearing, bearing_deg=image.bearing_deg, method=image.method,
+                        quantity=image.quantity)
     return path
 
 
@@ -141,6 +143,87 @@ def cmd_export(args, token) -> int:
     return OK
 
 
+def _methods(arg: str | None, default: list[str]) -> list[str]:
+    names = default if arg is None else list(ALGORITHMS) if arg == "all" else [m.strip() for m in arg.split(",") if m.strip()]
+    unknown = [m for m in names if m not in ALGORITHMS]
+    if unknown or not names:
+        raise ConfigError(f"unknown beamformer {', '.join(unknown)!r}; choose from {', '.join(ALGORITHMS)}")
+    return names
+
+
+def _ping(args, token):
+    """A folder written by run or batch, or a scenario to simulate. --set changes only imaging for a folder."""
+    if args.config and Path(args.config).is_dir():
+        ping, cfg = load_ping(args.config)
+        if any(not s.startswith("imaging.") for s in args.set):
+            raise ConfigError("only imaging fields can be changed for a recorded ping")
+        return ping, apply_overrides(cfg, args.set) if args.set else cfg
+    cfg = _load(args.config, "baseline", args.set)
+    bar = _Bar(args.quiet)
+    ping = simulate(cfg, progress=bar, cancel=token)
+    bar.end()
+    return ping, cfg
+
+
+def cmd_compare(args, token) -> int:
+    methods = _methods(args.methods, ["das", "shaded", "cf", "dmas", "mvdr", "iaa"])
+    ping, cfg = _ping(args, token)
+    setup, bar, rows, spacing = prepare(cfg), _Bar(args.quiet), [], []
+    folder = Path(args.out) if args.out else None
+    if folder:
+        folder.mkdir(parents=True, exist_ok=True)
+
+    def on_image(image) -> None:
+        spacing.append(beams_per_cell(image, setup))
+        if folder:
+            _save_image(image, folder, image.method)
+        rows.extend({"method": image.method, "time_s": round(image.elapsed_s, 2), "target": m.id,
+                     "level_error_db": m.level_error_db, "range_error_mm": 1e3 * m.range_error_m,
+                     "bearing_error_deg": m.bearing_error_deg, "range_width_mm": 1e3 * m.range_width_m,
+                     "bearing_width_deg": m.bearing_width_deg, "sidelobe_db": m.sidelobe_db, "contrast_db": m.contrast_db,
+                     "shadow_db": m.shadow_db} for m in measure_image(image, ping.truth, cfg, setup))
+
+    form_images(ping, cfg, methods, progress=bar, cancel=token, on_image=on_image, setup=setup)
+    bar.end()
+    if not rows:
+        print("no target is visible in the image")
+    else:
+        keys = list(rows[0])
+        cells = [keys] + [[f"{v:.3f}" if isinstance(v, float) and k.endswith("deg") else f"{v:.1f}" if isinstance(v, float) else
+                           str(v) for k, v in row.items()] for row in rows]
+        width = [max(len(c[i]) for c in cells) for i in range(len(keys))]
+        for c in cells:
+            print("  ".join(v.ljust(w) if i in (0, 2) else v.rjust(w) for i, (v, w) in enumerate(zip(c, width))).rstrip())
+        if folder:
+            with open(folder / "comparison.csv", "w", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, keys)
+                w.writeheader()
+                w.writerows(rows)
+            print(f"wrote {folder / 'comparison.csv'} and {len(methods)} images")
+    if spacing and spacing[0] < 4:
+        print(f"note: {spacing[0]:.1f} beams per resolution cell; adaptive and sparse methods need about 5, "
+              f"so raise imaging.num_beams to {int(np.ceil(cfg.imaging.num_beams * 5 / spacing[0]))}")
+    return OK
+
+
+def cmd_matlab(args, token) -> int:
+    ping, cfg = _ping(args, token)
+    files = export_matlab(cfg, args.out, ping=ping, methods=_methods(args.methods, [cfg.imaging.beamformer.method]), cancel=token)
+    print(f"wrote {len(files)} files; open {files[0]} in MATLAB and press Run")
+    return OK
+
+
+def cmd_beamformers(args, token) -> int:
+    for family in FAMILIES:
+        print(family)
+        for a in ALGORITHMS.values():
+            if a.family == family:
+                print(f"  {a.key:8s} {a.name}: {a.summary}")
+                if a.params:
+                    print(f"           parameters: {', '.join('imaging.beamformer.' + p for p in a.params)}")
+    return OK
+
+
 def cmd_config(args, token) -> int:
     cfg = _load(args.config, "baseline", args.set)
     if args.out:
@@ -187,6 +270,24 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--seeds", type=int, default=1, help="pings per combination, with consecutive seeds")
     common(q, True)
     q.set_defaults(fn=cmd_batch)
+
+    names = "names separated by commas, or all; see the beamformers command"
+    q = sub.add_parser("compare", help="image one ping with several beamformers and compare them")
+    q.add_argument("config", nargs="?", help=scenario + ", or a folder written by run")
+    q.add_argument("-m", "--methods", help=names)
+    q.add_argument("-o", "--out", help="write comparison.csv and one .npz image per method to this folder")
+    common(q, False)
+    q.set_defaults(fn=cmd_compare)
+
+    q = sub.add_parser("matlab", help="write MATLAB code of the beamformers together with the data of one ping")
+    q.add_argument("config", nargs="?", help=scenario + ", or a folder written by run")
+    q.add_argument("-m", "--methods", help=names + "; default is the configured one")
+    q.add_argument("-o", "--out", required=True, help="output folder")
+    common(q, False)
+    q.set_defaults(fn=cmd_matlab)
+
+    q = sub.add_parser("beamformers", help="list the beamformers and their parameters")
+    q.set_defaults(fn=cmd_beamformers)
 
     q = sub.add_parser("export", help="convert an exported ping to another format")
     q.add_argument("folder", help="folder written by run or batch")

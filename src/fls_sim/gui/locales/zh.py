@@ -85,7 +85,7 @@ TEXT = {
     "IQ sampling rate": "IQ 采样率", "Coherence": "相干性", "Correlated share": "相关噪声占比", "Coherence matrix": "相干矩阵",
     "Noise band": "噪声频带", "Backend": "计算后端", "Device": "设备", "Memory limit": "内存上限", "Kernel tolerance": "内核容差",
     "Doppler model": "多普勒模型", "Single precision sums": "单精度累加", "Beams": "波束数", "Range step": "距离步长",
-    "Array shading": "阵列加权", "Taylor sidelobes": "Taylor 旁瓣", "Range window": "距离窗", "Random seed": "随机种子",
+    "Array shading": "阵列加权", "Range window": "距离窗", "Random seed": "随机种子",
     "Source level": "声源级",
     # choices
     "Linear array": "线阵", "Coordinate table": "坐标表", "Omnidirectional": "全向", "Cosine": "余弦", "Piston": "活塞",
@@ -218,8 +218,162 @@ TEXT = {
     "Accumulate in complex64 (saves GPU memory)": "以 complex64 累加（节省显存）", "Full bearing width of the image": "图像的方位全宽",
     "Beams, evenly spaced in sine of bearing": "波束数，按方位正弦均匀分布", "Nearest image range": "图像最近距离",
     "Farthest image range": "图像最远距离", "Range step; empty means one third of the range cell": "距离步长；留空表示距离分辨单元的三分之一",
-    "Element weights": "阵元权重", "Taylor sidelobe level below the main lobe": "Taylor 旁瓣低于主瓣的电平",
     "Extra spectral window in the matched filter": "匹配滤波中的附加谱窗", "Scenario name": "场景名称",
+    # comparison
+    "Compare": "对比", "Comparison": "算法对比", "MATLAB export": "MATLAB 导出", "Export MATLAB code...": "导出 MATLAB 代码...",
+    "MATLAB code...": "MATLAB 代码...", "Folder for the MATLAB files": "选择存放 MATLAB 文件的文件夹",
+    "{count} files in {folder}. Open {name} in MATLAB and press Run.":
+        "{count} 个文件已写入 {folder}。请在 MATLAB 中打开 {name} 并点击“运行”。",
+    "Write the algorithms as MATLAB files together with the data of this ping": "将算法写成 MATLAB 文件，并附上本次 ping 的数据",
+    "Image the same ping with every algorithm ticked in the Compare tab; simulates first if needed":
+        "用“对比”标签页中勾选的每种算法对同一次 ping 成像；必要时先进行仿真",
+    "Every ticked algorithm already has an image for these settings.": "在当前设置下，所有勾选的算法都已有图像。",
+    "Tick algorithms on the left and press Compare. All of them process the same ping.":
+        "在左侧勾选算法，然后点击“对比”。所有算法都处理同一次 ping。",
+    "Tick at least one algorithm in the Compare tab.": "请在“对比”标签页中至少勾选一种算法。", "Images: {names}": "图像：{names}",
+    "Images": "图像", "Cuts": "剖面", "Numbers": "数值", "Algorithms": "算法", "Algorithm": "算法", "No parameters.": "无参数。",
+    "Use in Imaging tab": "用于“成像”标签页",
+    "Make this the algorithm of the configuration, used by Verify": "将其设为配置中的算法，供“验证”使用", "changed": "已更改",
+    "others": "其他", "Brightest is": "最亮处为", "Own peak": "各自峰值", "Common level": "统一声级",
+    "Only {ratio:.1f} beams per resolution cell. Adaptive and sparse methods can miss echoes between beams; {beams} beams or more would show them fully.":
+        "每个分辨单元仅有 {ratio:.1f} 个波束。自适应和稀疏方法可能漏掉波束之间的回波；使用 {beams} 个以上波束可完整显示。",
+    "Across bearing, at the range of the peak": "方位剖面（峰值所在距离）",
+    "Along range, at the bearing of the peak": "距离剖面（峰值所在方位）", "Relative to the peak (dB)": "相对峰值 (dB)",
+    "Bearing {b:.2f}°": "方位 {b:.2f}°", "Range {r:.3f} m": "距离 {r:.3f} m",
+    "{name}: range {r:.2f} m, bearing {b:.2f}°, {v:.1f} dB": "{name}：距离 {r:.2f} m，方位 {b:.2f}°，{v:.1f} dB",
+    "Time (s)": "用时 (s)", "Level error (dB)": "声级误差 (dB)", "Range width (mm)": "距离宽度 (mm)",
+    "Bearing width (°)": "方位宽度 (°)", "Highest sidelobe (dB)": "最高旁瓣 (dB)", "Contrast (dB)": "对比度 (dB)",
+    "Shadow contrast (dB)": "声影对比度 (dB)",
+    "Time of the beamformer alone, without the matched filter": "仅波束形成的用时，不含匹配滤波",
+    "Peak against the true echo level": "峰值与真实回波声级之差", "Peak against the true range": "峰值与真实距离之差",
+    "Peak against the true bearing": "峰值与真实方位之差", "Full width at half amplitude (-6 dB)": "半幅值处 (-6 dB) 的全宽",
+    "Highest value at the same range outside the main lobe; other echoes count too": "同一距离上主瓣之外的最高值；其他回波也计算在内",
+    "Peak over the median around the target": "峰值与目标周围中值之比",
+    "Seafloor beside the shadow over seafloor in the shadow": "声影旁海底与声影内海底之比",
+    "Coherence (dB, 0 is fully coherent)": "相干性 (dB，0 为完全相干)", "Pseudospectrum (dB)": "伪谱 (dB)",
+    "These measurements always use delay-and-sum. The Compare tab measures the other algorithms.":
+        "这些测量始终使用延迟求和。“对比”标签页可测量其他算法。",
+    # 3D scene
+    "3D scene": "三维场景", "Overview": "全景", "From above": "俯视", "From the side": "侧视", "From the sonar": "从声纳看",
+    "Seafloor shows": "海底显示", "no image": "不显示图像", "Vertical scale": "垂直比例", "Beam": "波束", "Labels": "标签",
+    "Drag to turn, Shift+drag to move, scroll to zoom, double-click to reset. Click a target to select it.":
+        "拖动旋转，Shift+拖动平移，滚轮缩放，双击复位。点击目标可将其选中。",
+    "compass|N": "北",
+    # algorithms
+    "Beamformer": "波束形成器", "Algorithm that forms the image": "生成图像的算法", "Conventional": "常规",
+    "Coherence-weighted": "相干加权", "Nonlinear": "非线性", "Deconvolution": "反卷积", "Adaptive and subspace": "自适应与子空间",
+    "Sparse reconstruction": "稀疏重建", "Focused DAS": "聚焦 DAS", "Shaded CBF": "加权 CBF", "Far-field FFT": "远场 FFT",
+    "Subband CBF": "子带 CBF", "Wiener postfilter": "维纳后置滤波", "Null subtraction": "零点相减", "RL deconvolution": "RL 反卷积",
+    "Low-complexity adaptive": "低复杂度自适应", "Robust Capon": "稳健 Capon", "Compressed sensing (L1)": "压缩感知 (L1)",
+    "Delays every element by the exact spherical path and sums. Accurate at any range and for any array; resolution is limited by the aperture.":
+        "按精确的球面路径对每个阵元延迟后求和。在任何距离、对任何阵形都准确；分辨率受孔径限制。",
+    "Delay-and-sum with Chebyshev, Taylor or other element weights. Lower sidelobes for a wider main lobe.":
+        "使用 Chebyshev、Taylor 或其他阵元权重的延迟求和。旁瓣更低，但主瓣更宽。",
+    "Forms all beams with one spatial FFT per frequency, assuming plane waves. Very fast, but defocused at short range and only for evenly spaced elements.":
+        "假设平面波，每个频率用一次空间 FFT 形成全部波束。速度很快，但近距离会散焦，且只适用于等间距阵元。",
+    "Steers every subband with its own phase and adds them coherently, with one focus per range zone. Avoids beam squint in frequency-domain systems.":
+        "每个子带用各自的相位控向后相干相加，每个距离区使用一个焦点。可避免频域系统中的波束偏斜。",
+    "Multiplies the beam by the ratio of coherent to total energy across the elements. Strong sidelobe suppression, but weak targets and speckle also lose level.":
+        "用阵元间相干能量与总能量之比乘以波束。旁瓣抑制很强，但弱目标和散斑的声级也会降低。",
+    "Coherence factor that also accepts low spatial frequencies across the focused elements. Keeps more speckle than CF.":
+        "同时计入聚焦阵元上低空间频率的相干因子。比 CF 保留更多散斑。",
+    "Weights the beam by the scatter of the phases across the focused elements. Suppresses sidelobes and grating lobes; noisy data can be suppressed too much.":
+        "按聚焦阵元间相位的离散程度对波束加权。可抑制旁瓣和栅瓣；含噪数据可能被过度抑制。",
+    "Weights the beam by how many focused elements share its sign. Cheap in hardware, but a coarse measure of coherence.":
+        "按与波束符号相同的聚焦阵元数量加权。硬件实现成本低，但只是相干性的粗略度量。",
+    "Weights the beam by estimated signal power over signal and scaled noise power. Moves between the Wiener filter and the coherence factor.":
+        "用估计的信号功率与“信号加缩放后噪声功率”之比加权。介于维纳滤波和相干因子之间。",
+    "Sums the signed square roots of all products of two elements. Narrower main lobe and less clutter; levels of speckle are not preserved.":
+        "对所有阵元两两乘积的带符号平方根求和。主瓣更窄、杂波更少；不保持散斑的声级。",
+    "Applies DMAS a second time to the partial sums of the first. Stronger clutter suppression than DMAS and darker speckle.":
+        "对第一次 DMAS 的部分和再做一次 DMAS。杂波抑制强于 DMAS，散斑也更暗。",
+    "Compresses channel amplitudes with a p-th root, sums, and restores the dimension. One number sets the strength of the effect.":
+        "对通道幅值开 p 次方根后求和，再恢复量纲。用一个数控制效果强弱。",
+    "Averages the normalized correlation of elements a few positions apart. Clear outlines and shadows in clutter; shows coherence, not echo level.":
+        "对相隔几个位置的阵元的归一化相关取平均。在杂波中轮廓和声影清晰；显示相干性，而非回波声级。",
+    "Subtracts a beam with a null in the look direction from two beams with a small offset. Very narrow main lobe at almost no cost; speckle turns grainy.":
+        "用两个略有偏移的波束减去在观察方向有零点的波束。几乎不增加计算量即可得到很窄的主瓣；散斑会呈颗粒状。",
+    "Richardson-Lucy deconvolution of the beam power with the response of the array. Sharp and robust for a single ping; needs an accurate response.":
+        "用阵列响应对波束功率做 Richardson-Lucy 反卷积。单次 ping 即可得到锐利稳健的结果；需要准确的响应。",
+    "Repeatedly removes the strongest echo and its sidelobes from every range row, then restores it with a clean beam.":
+        "在每个距离行中反复去除最强回波及其旁瓣，再用洁净波束恢复。",
+    "Tries a fixed set of windows at every image point and keeps the one with the least output. Adaptive without matrix inversion.":
+        "在每个图像点尝试一组固定窗，保留输出最小的一个。无需矩阵求逆的自适应方法。",
+    "Minimizes output power with unit gain in the look direction. High bearing resolution; needs subarray smoothing and diagonal loading for one ping.":
+        "在观察方向保持单位增益的同时使输出功率最小。方位分辨率高；单次 ping 需要子阵平滑和对角加载。",
+    "Like MVDR, but removes the estimated echo from the covariance first. More accurate levels, slightly wider main lobe.":
+        "与 MVDR 类似，但先从协方差中去除估计的回波。声级更准确，主瓣略宽。",
+    "Capon beamformer that finds its own loading from an allowed steering error. Tolerates calibration errors.":
+        "根据允许的导向误差自行确定加载量的 Capon 波束形成器。可容忍校准误差。",
+    "Projects the MVDR weights onto the strongest eigenvectors. Less noise and lower sidelobes than MVDR; dark spots can appear beside strong targets.":
+        "将 MVDR 权重投影到最强的特征向量上。噪声和旁瓣低于 MVDR；强目标旁可能出现暗斑。",
+    "Measures how far the look direction lies from the noise subspace. Very high resolution; shows a pseudospectrum, not a level, and needs the number of echoes.":
+        "度量观察方向与噪声子空间的距离。分辨率很高；显示的是伪谱而非声级，并需要给定回波数量。",
+    "Computes echo directions from the shift between two subarrays and lights only the image points they fall in. No search grid; needs the number of echoes.":
+        "由两个子阵之间的相移计算回波方向，只点亮回波所在的图像点。无需搜索网格；需要给定回波数量。",
+    "Repeated maximum a posteriori estimate of the echo with signal and noise variance taken from the elements themselves. Strong noise suppression; weak speckle disappears.":
+        "对回波反复做最大后验估计，信号与噪声方差取自阵元数据本身。噪声抑制强；弱散斑会消失。",
+    "Iterative weighted least squares over all bearings of a range row. High resolution from one snapshot, also for coherent echoes; heavy computation.":
+        "对一个距离行的全部方位做迭代加权最小二乘。单快拍即可获得高分辨率，对相干回波也有效；计算量大。",
+    "Sparse Bayesian learning of the echo power at every bearing. Very low sidelobes and sparse images; heavy computation.":
+        "用稀疏贝叶斯学习估计每个方位的回波功率。旁瓣很低，图像稀疏；计算量大。",
+    "Least squares with a penalty on the sum of amplitudes, solved with FISTA. Few, sharp echoes; levels come out slightly low.":
+        "带幅值和惩罚项的最小二乘，用 FISTA 求解。回波少而锐利；声级略偏低。",
+    "Picks the strongest remaining echo of a range row and refits all of them, one at a time. Fast; needs the number of echoes.":
+        "逐个选取距离行中剩余的最强回波，并对所有已选回波重新拟合。速度快；需要给定回波数量。",
+    # algorithm parameters
+    "Window": "窗函数", "Sidelobe level": "旁瓣电平",
+    "Sidelobe level below the main lobe for Chebyshev and Taylor weights": "Chebyshev 和 Taylor 权重的旁瓣低于主瓣的电平",
+    "Element weights of the delay-and-sum beam and of the methods built on it": "延迟求和波束及基于它的方法所用的阵元权重",
+    "Element weights of the shaded beamformer": "加权波束形成器的阵元权重", "FFT padding": "FFT 补零",
+    "Zero padding of the spatial FFT, as a multiple of the number of elements": "空间 FFT 的补零长度，以阵元数的倍数表示",
+    "Subbands": "子带数",
+    "Subbands that get their own steering phase. 1 is a single-frequency beamformer": "使用各自控向相位的子带数。1 为单频波束形成器",
+    "Focus zones": "聚焦区数", "Focus zones between the nearest and farthest range": "最近与最远距离之间的聚焦区数",
+    "Wideband steering": "宽带控向",
+    "Use the wavelength of every frequency bin. Off uses the center frequency for the whole band, which shows beam squint":
+        "使用每个频点自身的波长。关闭时整个频带使用中心频率，可看到波束偏斜",
+    "CF exponent": "CF 指数", "Exponent of the coherence factor. 0 leaves the plain sum": "相干因子的指数。0 为普通求和",
+    "Cutoff M0": "截止 M0",
+    "Highest spatial frequency M0 that counts as coherent. 0 equals the coherence factor": "视为相干的最高空间频率 M0。0 等同于相干因子",
+    "Phase sensitivity": "相位灵敏度", "Sensitivity to phase scatter. 0 leaves the plain sum": "对相位离散的灵敏度。0 为普通求和",
+    "SCF exponent": "SCF 指数", "Exponent of the sign coherence. 0 leaves the plain sum": "符号相干的指数。0 为普通求和",
+    "Noise exponent": "噪声指数",
+    "Noise scale as a power of the number of elements. 0 is the Wiener filter, 1 equals the coherence factor":
+        "噪声缩放为阵元数的幂。0 为维纳滤波，1 等同于相干因子",
+    "Root p": "根次 p",
+    "Root p applied to the amplitude of every channel. 1 leaves the plain sum": "对每个通道幅值所取的 p 次方根。1 为普通求和",
+    "Largest lag": "最大间隔", "Largest element lag in the average": "参与平均的最大阵元间隔", "Range kernel": "距离核",
+    "Range samples on each side that are correlated together": "两侧一起做相关的距离采样数", "Weight offset": "权重偏置",
+    "Constant added to the zero-mean weights. Smaller is sharper": "加到零均值权重上的常数。越小越锐利", "Iterations": "迭代次数",
+    "Richardson-Lucy iterations. Too many amplify noise": "Richardson-Lucy 迭代次数。过多会放大噪声", "Components": "分量数",
+    "Components removed from every range row": "从每个距离行去除的分量数", "Loop gain": "环路增益",
+    "Share of the peak removed in one step": "每一步去除的峰值比例", "Clean beam width": "洁净波束宽度",
+    "Width of the restored beam relative to the array beam. 0 shows bare components": "恢复波束相对于阵列波束的宽度。0 只显示分量本身",
+    "Window steering": "窗的偏向",
+    "Offset of the steered windows in beamwidths. 0 keeps only centered windows": "偏向窗的偏移量，以波束宽度计。0 只保留居中的窗",
+    "Channels": "通道数",
+    "Most channels in the matrix step. Neighboring focused elements are summed to get there":
+        "矩阵运算中的最大通道数。通过合并相邻的聚焦阵元来达到",
+    "Subarray length": "子阵长度",
+    "Subarray length relative to the channels. Longer is sharper but less robust": "子阵长度与通道数之比。越长越锐利，但稳健性越差",
+    "Diagonal loading": "对角加载",
+    "Loading relative to the mean channel power. Larger is more robust, closer to delay-and-sum":
+        "相对于平均通道功率的加载量。越大越稳健，越接近延迟求和",
+    "Range averaging": "距离平均", "Range samples on each side averaged into the covariance": "两侧并入协方差平均的距离采样数",
+    "Forward-backward": "前后向平均", "Average the covariance forward and backward along the array": "沿阵列前向和后向对协方差取平均",
+    "Steering uncertainty": "导向不确定度",
+    "Squared steering error allowed, relative to the number of channels": "允许的导向误差平方，相对于通道数",
+    "Eigenvalue threshold": "特征值阈值",
+    "Eigenvalues above this share of the largest form the signal subspace": "大于最大特征值这一比例的特征值构成信号子空间",
+    "Echoes per point": "每点回波数", "Echoes assumed at each image point": "假定每个图像点包含的回波数",
+    "Iterations. 1 equals the Wiener filter": "迭代次数。1 等同于维纳滤波",
+    "Iterations of the adaptive approach": "自适应方法的迭代次数", "Iterations of the evidence maximization": "证据最大化的迭代次数",
+    "Iterations of the FISTA solver": "FISTA 求解器的迭代次数", "Assumed noise": "假定噪声",
+    "Assumed noise power relative to the mean power of a range row": "假定的噪声功率，相对于距离行的平均功率",
+    "Sparsity weight": "稀疏权重",
+    "Sparsity weight relative to the strongest beam of a range row": "稀疏权重，相对于距离行中最强的波束",
+    "Echoes per row": "每行回波数", "Echoes extracted from every range row": "从每个距离行提取的回波数",
 }
 
 MESSAGES = {
@@ -271,6 +425,12 @@ MESSAGES = {
     "receiver.iq_sample_rate_hz must be at least 1.4 times the pulse bandwidth": "receiver.iq_sample_rate_hz 至少应为脉冲带宽的 1.4 倍",
     "target ids must be unique": "目标 ID 必须唯一", "the platform must be above the seafloor": "平台必须位于海底之上",
     # failures
+    "beamforming: {name}": "波束形成：{name}",
+    "unknown beamformer {name}": "未知的波束形成器 {name}",
+    "unknown method {name}": "未知的方法 {name}",
+    "unknown window {name}": "未知的窗函数 {name}",
+    "the FFT beamformer needs evenly spaced elements on a line": "FFT 波束形成器要求阵元在一条直线上等间距排列",
+    "beamformers other than delay-and-sum need at least 2 elements": "除延迟求和外，其他波束形成器至少需要 2 个阵元",
     "not enough memory: {msg}": "内存不足：{msg}",
     "the Doppler spread over one pulse is too large for the spectral kernel": "单个脉冲内的多普勒扩展对谱内核而言过大",
     "the GPU has too little free memory for the element spectra": "GPU 可用显存不足以容纳阵元频谱",

@@ -9,18 +9,20 @@ import fls_sim
 
 ROOT = Path(SPECPATH).parent
 ASSETS = ROOT / "src" / "fls_sim" / "gui" / "assets"
+MATLAB = (str(ROOT / "src" / "fls_sim" / "core" / "export" / "matlab_code"), "fls_sim/core/export/matlab_code")
 ICON = str(ASSETS / "icon.png")
 NAME = "FLS Simulator"
 
 a = Analysis(
     [str(ROOT / "packaging" / "gui_entry.py")],
-    datas=[(str(ASSETS), "fls_sim/gui/assets"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "configs"), "configs")],
+    datas=[(str(ASSETS), "fls_sim/gui/assets"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "configs"), "configs"),
+           MATLAB],
     # Imported by name at run time.
     hiddenimports=["fls_sim.core.kernels.numba_ops", "numba"],
     excludes=["torch", "matplotlib", "tkinter", "IPython", "pytest", "PIL", "PySide6.QtWebEngineCore", "PySide6.QtQml",
               "PySide6.QtQuick", "PySide6.QtPdf", "PySide6.QtMultimedia"],
 )
-c = Analysis([str(ROOT / "packaging" / "cli_entry.py")], hiddenimports=["fls_sim.core.kernels.numba_ops", "numba"],
+c = Analysis([str(ROOT / "packaging" / "cli_entry.py")], datas=[MATLAB], hiddenimports=["fls_sim.core.kernels.numba_ops", "numba"],
              excludes=["torch", "matplotlib", "tkinter", "IPython", "pytest", "PIL", "PySide6", "pyqtgraph"])
 gui = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="fls-sim-gui", icon=ICON, console=False)
 cli = EXE(PYZ(c.pure), c.scripts, exclude_binaries=True, name="fls-sim", icon=ICON, console=True)

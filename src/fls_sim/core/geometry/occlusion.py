@@ -91,6 +91,30 @@ class Blocker:
                 local = np.concatenate([ring, ring * [-1, 1, 1]])
         return self.center_w + local @ self.rot_wl.T
 
+    def mesh(self) -> tuple[np.ndarray, list[tuple[int, ...]]]:
+        """World vertices (V, 3) and flat outward faces, counterclockwise seen from outside."""
+        if self.kind == "box":
+            local = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float) * self.half
+            faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        elif self.kind == "sphere":
+            n, rows = 20, 11
+            e = np.linspace(-np.pi / 2, np.pi / 2, rows)[1:-1, None]
+            a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+            ring = np.stack([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e) + 0 * a], axis=-1).reshape(-1, 3)
+            local = self.half[0] * np.concatenate([ring, [[0, 0, -1], [0, 0, 1]]])
+            low, high, last = n * (rows - 2), n * (rows - 2) + 1, n * (rows - 3)
+            faces = [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i)
+                     for k in range(rows - 3) for i in range(n)]
+            faces += [(low, (i + 1) % n, i) for i in range(n)] + [(high, last + i, last + (i + 1) % n) for i in range(n)]
+        else:
+            n = 24
+            a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+            ring = np.stack([np.ones(n), np.cos(a), np.sin(a)], axis=1) * self.half
+            local = np.concatenate([ring, ring * [-1, 1, 1]])
+            faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+            faces += [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
+        return self.center_w + local @ self.rot_wl.T, faces
+
     def lit_surface(self, origin_w: np.ndarray, count: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
         """Random points on the surface that faces ``origin_w`` and the cosine of incidence at each."""
         o = (origin_w - self.center_w) @ self.rot_wl

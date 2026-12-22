@@ -118,7 +118,7 @@ class SceneView(QtWidgets.QWidget):
         x, y = closed(p.image_sector_ne)
         w.addItem(Polygon(x, y, fill=theme.ACCENT, alpha=22, edge=theme.ACCENT))
         a = np.radians(np.linspace(0, 360, 181))
-        step = _nice_step(p.record_range_m)
+        step = nice_step(p.record_range_m)
         for r in np.arange(step, p.record_range_m, step):
             if len(p.image_sector_ne) < 3:
                 break
@@ -173,7 +173,7 @@ class SceneView(QtWidgets.QWidget):
         w.addItem(text(tr("Sonar"), 0, z0, anchor=(-0.2, 1.0)))
 
 
-def _nice_step(span: float) -> float:
+def nice_step(span: float) -> float:
     raw = span / 4
     base = 10 ** np.floor(np.log10(raw))
     return float(base * min((1, 2, 2.5, 5, 10), key=lambda q: abs(q * base - raw)))

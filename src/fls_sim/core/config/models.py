@@ -249,15 +249,82 @@ class ComputeConfig(_Model):
     single_precision_accumulation: bool = Field(False, description="Accumulate in complex64 (saves GPU memory)")
 
 
+BeamformerMethod = Literal[
+    "das", "shaded", "fft", "subband",
+    "cf", "gcf", "pcf", "scf", "wiener",
+    "dmas", "dsdmas", "pdas", "slsc", "nsi",
+    "rl", "clean",
+    "lca", "mvdr", "apes", "rcb", "esbmv", "music", "esprit",
+    "imap", "iaa", "sbl", "l1", "omp"]
+
+
+class BeamformerConfig(_Model):
+    """Imaging algorithm and the parameters of all algorithms. Each algorithm reads only its own fields."""
+
+    method: BeamformerMethod = Field("das", description="Algorithm that forms the image")
+
+    shaded_window: Literal["chebyshev", "taylor", "hann", "hamming", "blackman"] = Field(
+        "chebyshev", description="Element weights of the shaded beamformer")
+    shaded_sll_db: float = _f(35.0, "dB", "Sidelobe level below the main lobe for Chebyshev and Taylor weights", ge=15, le=80)
+    fft_wideband: bool = Field(True, description="Use the wavelength of every frequency bin. Off uses the center frequency "
+                                                 "for the whole band, which shows beam squint")
+    fft_padding: int = _f(8, "", "Zero padding of the spatial FFT, as a multiple of the number of elements", ge=1, le=64)
+    subband_count: int = _f(128, "", "Subbands that get their own steering phase. 1 is a single-frequency beamformer",
+                            ge=1, le=4096)
+    subband_zones: int = _f(32, "", "Focus zones between the nearest and farthest range", ge=1, le=256)
+
+    cf_exponent: float = _f(1.0, "", "Exponent of the coherence factor. 0 leaves the plain sum", ge=0, le=4)
+    gcf_cutoff: int = _f(2, "", "Highest spatial frequency M0 that counts as coherent. 0 equals the coherence factor",
+                         ge=0, le=256)
+    pcf_sensitivity: float = _f(1.0, "", "Sensitivity to phase scatter. 0 leaves the plain sum", ge=0, le=4)
+    scf_exponent: float = _f(1.0, "", "Exponent of the sign coherence. 0 leaves the plain sum", ge=0, le=4)
+    wiener_exponent: float = _f(0.5, "", "Noise scale as a power of the number of elements. 0 is the Wiener filter, "
+                                         "1 equals the coherence factor", ge=0, le=1)
+
+    pdas_root: float = _f(2.0, "", "Root p applied to the amplitude of every channel. 1 leaves the plain sum", ge=1, le=10)
+    slsc_max_lag: int = _f(12, "", "Largest element lag in the average", ge=1, le=1024)
+    slsc_kernel: int = _f(1, "", "Range samples on each side that are correlated together", ge=0, le=20)
+    nsi_offset: float = _f(0.5, "", "Constant added to the zero-mean weights. Smaller is sharper", gt=0, le=2)
+
+    rl_iterations: int = _f(20, "", "Richardson-Lucy iterations. Too many amplify noise", ge=1, le=1000)
+    clean_iterations: int = _f(100, "", "Components removed from every range row", ge=1, le=5000)
+    clean_gain: float = _f(0.3, "", "Share of the peak removed in one step", gt=0, le=1)
+    clean_beam: float = _f(0.5, "", "Width of the restored beam relative to the array beam. 0 shows bare components",
+                           ge=0, le=2)
+
+    lca_steering: float = _f(0.5, "", "Offset of the steered windows in beamwidths. 0 keeps only centered windows", ge=0, le=1)
+    adaptive_channels: int = _f(64, "", "Most channels in the matrix step. Neighboring focused elements are summed to get there",
+                                ge=4, le=512)
+    subarray_fraction: float = _f(0.5, "", "Subarray length relative to the channels. Longer is sharper but less robust",
+                                  gt=0, le=0.9)
+    range_average: int = _f(1, "", "Range samples on each side averaged into the covariance", ge=0, le=20)
+    forward_backward: bool = Field(True, description="Average the covariance forward and backward along the array")
+    diagonal_loading: float = _f(0.3, "", "Loading relative to the mean channel power. Larger is more robust, "
+                                           "closer to delay-and-sum", ge=1e-6, le=100)
+    rcb_uncertainty: float = _f(0.02, "", "Squared steering error allowed, relative to the number of channels", gt=0, lt=1)
+    esb_threshold: float = _f(0.1, "", "Eigenvalues above this share of the largest form the signal subspace", ge=0, le=1)
+    subspace_sources: int = _f(2, "", "Echoes assumed at each image point", ge=1, le=16)
+
+    imap_iterations: int = _f(2, "", "Iterations. 1 equals the Wiener filter", ge=1, le=50)
+    iaa_iterations: int = _f(10, "", "Iterations of the adaptive approach", ge=1, le=100)
+    sbl_iterations: int = _f(20, "", "Iterations of the evidence maximization", ge=1, le=500)
+    sbl_noise_db: float = _f(-20.0, "dB", "Assumed noise power relative to the mean power of a range row", ge=-80, le=20)
+    l1_weight: float = _f(0.1, "", "Sparsity weight relative to the strongest beam of a range row", gt=0, lt=1)
+    l1_iterations: int = _f(200, "", "Iterations of the FISTA solver", ge=1, le=10_000)
+    omp_sources: int = _f(12, "", "Echoes extracted from every range row", ge=1, le=256)
+
+
 class ImagingConfig(_Model):
     sector_deg: float = _f(120.0, "deg", "Full bearing width of the image", gt=0, le=180)
     num_beams: int = _f(256, "", "Beams, evenly spaced in sine of bearing", ge=2, le=8192)
     min_range_m: float = _f(5.0, "m", "Nearest image range", ge=0)
     max_range_m: float = _f(100.0, "m", "Farthest image range", gt=0)
     range_step_m: float | None = _f(None, "m", "Range step; empty means one third of the range cell", gt=0)
-    array_shading: Literal["none", "hann", "taylor"] = Field("none", description="Element weights")
-    taylor_sll_db: float = _f(35.0, "dB", "Taylor sidelobe level below the main lobe", ge=15, le=80)
+    array_shading: Literal["none", "hann", "hamming", "blackman", "taylor", "chebyshev"] = Field(
+        "none", description="Element weights of the delay-and-sum beam and of the methods built on it")
+    taylor_sll_db: float = _f(35.0, "dB", "Sidelobe level below the main lobe for Chebyshev and Taylor weights", ge=15, le=80)
     range_window: Literal["none", "hann"] = Field("none", description="Extra spectral window in the matched filter")
+    beamformer: BeamformerConfig = BeamformerConfig()
 
 
 class OutputConfig(_Model):
