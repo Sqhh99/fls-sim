@@ -12,7 +12,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal, Slot
 
-from ...core.api import ALGORITHMS, PingResult, ScenePreview, SimConfig, SonarImage, seafloor_drape
+from ...core.api import ALGORITHMS, PingResult, ScenePreview, SimConfig, SonarImage, seafloor_drape, split_loops
 from .. import theme
 from ..display import Display, merged_ranges, prepare_display, strength_offset
 from ..i18n import tr
@@ -288,14 +288,23 @@ class Canvas(QtWidgets.QWidget):
         q.drawImage(QRectF(0, 0, far.shape[1] * step, far.shape[0] * step), image)
 
     def _fill(self, q, view, points, fill: str | QtGui.QColor, alpha: int = 255, edge: QtGui.QPen | None = None) -> None:
-        s = view.polygon(points)
-        if s is None:
+        self._fill_loops(q, view, [points], fill, alpha, edge)
+
+    def _fill_loops(self, q, view, loops, fill: str | QtGui.QColor, alpha: int = 255, edge: QtGui.QPen | None = None) -> None:
+        """Fill between loops, so that a loop inside another one stays open."""
+        path = QtGui.QPainterPath()
+        for points in loops:
+            s = view.polygon(points)
+            if s is not None:
+                path.addPolygon(s)
+                path.closeSubpath()
+        if path.isEmpty():
             return
         c = QtGui.QColor(fill)
         c.setAlpha(alpha)
         q.setBrush(c)
         q.setPen(edge or QtGui.QPen(Qt.PenStyle.NoPen))
-        q.drawPolygon(s)
+        q.drawPath(path)
 
     def _line(self, q, view, points, pen: QtGui.QPen) -> None:
         s = view.polygon(np.atleast_2d(points), closed=False)
@@ -324,12 +333,12 @@ class Canvas(QtWidgets.QWidget):
             for t in p.targets:
                 if len(t.shadow_ne) > 2:
                     outline = theme.pen("#ffffff", 1.4, dash=True) if dark else None
-                    self._fill(q, view, self._on_floor(t.shadow_ne), theme.SHADOW, 60 if dark else 165, outline)
+                    self._fill_loops(q, view, [self._on_floor(p) for p in split_loops(t.shadow_ne)], theme.SHADOW,
+                                     60 if dark else 165, outline)
 
     def _draw_solids(self, q: QtGui.QPainter, view: Projector) -> None:
         """Everything above the seafloor, from far to near."""
         p = self.preview
-        light = np.array([-0.35, -0.45, -0.82])                 # from above, slightly from one side
         jobs = []
         sonar = self._z(np.array(p.sonar_ned_m))[0]
         if self.show["beam"]:
@@ -357,21 +366,7 @@ class Canvas(QtWidgets.QWidget):
                 v = self._z(t.vertices)
                 middle = v.mean(0)
 
-                def solid(v=v, faces=t.faces, middle=middle, chosen=chosen) -> None:
-                    seen = []
-                    for f in faces:
-                        face = v[list(f)]
-                        normal = np.cross(face[1] - face[0], face[2] - face[1])
-                        center = face.mean(0)
-                        normal *= np.sign(normal @ (center - middle)) / max(np.linalg.norm(normal), 1e-12)
-                        if normal @ (view.eye - center) > 0:    # a convex solid shows exactly these faces
-                            seen.append((view.view(center)[0, 2], face, 0.55 + 0.45 * max(normal @ light, 0)))
-                    for _, face, shade in sorted(seen, key=lambda s: -s[0]):
-                        c = QtGui.QColor(theme.TARGET)
-                        c = QtGui.QColor(*(int(min(255, k * shade * 1.15)) for k in (c.red(), c.green(), c.blue())))
-                        self._fill(q, view, face, c, 255, theme.pen(theme.TEXT, 1.6) if chosen else QtGui.QPen(c, 0.8))
-
-                jobs.append((view.view(middle)[0, 2], solid))
+                jobs.append((view.view(middle)[0, 2], lambda v=v, f=t.faces, s=chosen: self._draw_solid(q, view, v, f, s)))
             else:
                 jobs.append((view.view(at)[0, 2], lambda a=at, s=chosen: self._ball(q, view, a, 7 if s else 5, theme.TARGET, s)))
             speed = np.array(t.velocity_ned_mps)
@@ -393,6 +388,36 @@ class Canvas(QtWidgets.QWidget):
         jobs.append((view.view(sonar)[0, 2], body))
         for _, draw in sorted(jobs, key=lambda j: -j[0]):
             draw()
+
+    def _draw_solid(self, q: QtGui.QPainter, view: Projector, v: np.ndarray, faces, chosen: bool) -> None:
+        """Shaded faces that are turned to the camera, from far to near."""
+        first = np.array([f[:3] for f in faces]) if isinstance(faces, list) else faces
+        normal = np.cross(v[first[:, 1]] - v[first[:, 0]], v[first[:, 2]] - v[first[:, 1]])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        middle = np.array([v[list(f)].mean(0) for f in faces]) if isinstance(faces, list) else v[faces].mean(1)
+        seen = np.flatnonzero(np.einsum("ki,ki->k", normal, view.eye - middle) > 0)
+        seen = seen[np.argsort(-view.view(middle[seen])[:, 2], kind="stable")]
+        light = np.array([-0.35, -0.45, -0.82])                 # from above, slightly from one side
+        shades = (32 * np.maximum(normal @ light, 0)).astype(int)
+        base = QtGui.QColor(theme.TARGET)
+        colors = {k: QtGui.QColor(*(int(min(255, c * (0.55 + 0.45 * k / 32) * 1.15)) for c in base.getRgb()[:3]))
+                  for k in set(shades[seen])}
+        inside = view.view(v)
+        if inside[:, 2].min() < view.near:                      # partly behind the camera: cut face by face
+            for i in seen:
+                self._fill(q, view, v[list(faces[i])], colors[shades[i]], 255, QtGui.QPen(colors[shades[i]], 0.8))
+            return
+        points = [QPointF(x, y) for x, y in np.clip(view.screen(inside), -1e5, 1e5)]
+        if chosen:
+            # An outline: the faces once with a wide pen, then the faces themselves on top.
+            q.setPen(QtGui.QPen(QtGui.QColor(theme.TEXT), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            for i in seen:
+                q.drawPolygon(QtGui.QPolygonF([points[k] for k in faces[i]]))
+        for i in seen:
+            c = colors[shades[i]]
+            q.setBrush(c)
+            q.setPen(QtGui.QPen(c, 0.8))                        # closes the seams between faces
+            q.drawPolygon(QtGui.QPolygonF([points[k] for k in faces[i]]))
 
     def _ball(self, q, view: Projector, at: np.ndarray, radius: float, color: str, ring: bool) -> None:
         v = view.view(at)

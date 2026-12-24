@@ -32,6 +32,18 @@ class TargetTruth:
     in_record: bool
     delays_s: list[float] = field(repr=False, default_factory=list)     # per nominal element
     shadow_outline_ne_m: list[list[float]] = field(repr=False, default_factory=list)
+    # Further loops of the same shadow: separate parts, and lit holes. A point is in shadow when an odd number of all
+    # loops surround it. Empty for simple solids.
+    shadow_parts_ne_m: list[list[list[float]]] = field(repr=False, default_factory=list)
+    shape: str = "point"
+    size_m: list[float] | None = None           # real length, width, height along the axes of the target; None for a point
+    model: dict[str, Any] | None = None         # file, triangles, closed; None unless the target is a mesh
+
+    @property
+    def shadow_loops(self) -> list[np.ndarray]:
+        """All loops (N, 2) of the seafloor shadow in north and east."""
+        loops = [np.array(q, float) for q in (self.shadow_outline_ne_m, *self.shadow_parts_ne_m)]
+        return [q for q in loops if len(q) > 2]
 
 
 @dataclass(frozen=True)

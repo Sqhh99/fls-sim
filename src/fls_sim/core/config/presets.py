@@ -42,4 +42,24 @@ def shadow_demo() -> SimConfig:
     ))
 
 
-PRESETS = {"baseline": baseline, "golden_reference": golden_reference, "shadow_demo": shadow_demo}
+def target_library() -> SimConfig:
+    """Wreck, diver and fish from the built-in models over a reverberant seafloor."""
+    return SimConfig.model_validate(dict(
+        name="target_library",
+        targets=[
+            dict(id="WRECK", name="Sunken vessel", shape="ship", position_ned_m=(42.0, 9.0, 17.75), heading_deg=55.0,
+                 roll_deg=8.0, target_strength_db=-5.0, num_highlights=1500),
+            dict(id="DIVER", name="Diver", shape="diver", position_ned_m=(24.0, -5.0, 18.2), heading_deg=70.0, pitch_deg=5.0,
+                 velocity_ned_mps=(0.1, 0.4, 0.0)),
+            dict(id="FISH1", name="Large fish", shape="fish", position_ned_m=(19.0, 4.5, 18.8), heading_deg=100.0,
+                 dimensions_m=(1.2, 0.2, 0.4), target_strength_db=-26.0),
+            dict(id="FISH2", name="Fish", shape="fish", position_ned_m=(21.0, 2.0, 18.9), heading_deg=80.0),
+        ],
+        receiver=dict(record_range_m=60.0),
+        reverberation=dict(max_range_m=60.0),
+        imaging=dict(max_range_m=60.0, array_shading="taylor", range_window="hann", num_beams=384),
+    ))
+
+
+PRESETS = {"baseline": baseline, "golden_reference": golden_reference, "shadow_demo": shadow_demo,
+           "target_library": target_library}

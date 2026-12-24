@@ -53,6 +53,24 @@ Language menu changes it from the next start. The command line and exported file
 See [docs/gui_guide.md](docs/gui_guide.md). The interface only calls `fls_sim.core.api`; `core/` has no Qt
 dependency, and a test enforces that.
 
+## Targets and 3D models
+
+Targets are points, spheres, boxes, cylinders, built-in models (`fish`, `ship`, `diver`) or your own `.obj` and `.stl` files.
+All of them block sound, cast shadows and echo from the side that faces the sonar. Try `fls-sim run target_library -o out --image`.
+
+```yaml
+targets:
+- {id: WRECK, shape: ship, position_ned_m: [42, 9, 17.75], heading_deg: 55, roll_deg: 8}
+- {id: PART, shape: mesh, mesh_file: models/part.stl, mesh_fit: scale, mesh_scale: 0.001, position_ned_m: [20, 0, 19], echo_model: highlights}
+```
+
+- A built-in target starts with its own size and target strength; every field can be overridden. The strengths are placeholders.
+- `mesh_fit` sets the size: `length` keeps the proportions, `dimensions` stretches, and `scale` takes meters per unit of the file.
+- `mesh_forward` and `mesh_up` name the axes of the file. Many `.obj` files have `y` up.
+- Relative model paths start at the configuration file, so a folder with a scene and its models can be moved.
+- Convert other formats to `.obj` or `.stl` first. Adding a built-in model is described in
+  [models/README.md](src/fls_sim/core/geometry/models/README.md).
+
 ## Beamforming algorithms
 
 28 algorithms image the same ping: focused, shaded, FFT and subband beamforming, coherence factors, DMAS, SLSC,
@@ -104,7 +122,7 @@ for m in measure(ping, cfg):
 | `ping.mat` | `volts` or `adc_code`, `iq_volts`, `volts_per_lsb`, `tvg_db`, rates, element positions, config, truth |
 | `ping.bin`, `ping_iq.bin`, `ping_tvg.bin` | Samples only, channel by channel; IQ is interleaved I, Q |
 | `*.bin.json` | Shape, data type, byte order, scale and sampling rate of the matching `.bin` |
-| `ground_truth.json` | Exact geometry, delays per element, expected level and SNR, shadow outline |
+| `ground_truth.json` | Exact geometry, delays per element, expected level and SNR, shadow outline, target shape and model |
 | `config.yaml` | The exact configuration, including the seed |
 
 The recorded samples include the TVG. Divide by `10^(tvg_db/20)` to return to hydrophone voltage. The `.mat`
@@ -136,6 +154,8 @@ format cannot hold a variable above 2 GB; use `.bin` for longer records.
 - Target metrics compare the strongest image point with the target center. For `highlights` targets that
   point can lie anywhere on the lit surface, so use `point` targets for accuracy tests.
 - For 3D arrays the image is formed in the array plane, so targets well off that plane defocus.
+- Models are bare surfaces. Their echo is a random cloud on the visible faces with the configured total strength, not a
+  scattering calculation. A model hides its own parts on the way out, not on the way back.
 - Source level, sensitivity, noise and ADC range in the presets are placeholders. Replace them with the
   values of your hardware before using absolute levels.
 - With low TVG at short range, noise can fall below one LSB. This is what a real converter does.

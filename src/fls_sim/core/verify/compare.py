@@ -8,6 +8,7 @@ import numpy as np
 
 from ..config.models import SimConfig
 from ..engine import PingSetup, prepare
+from ..geometry.outline import points_inside
 from ..processing.imaging import image_coordinates
 from ..results import GroundTruth, SonarImage
 
@@ -68,24 +69,14 @@ def _vertex(a: np.ndarray, x: np.ndarray, k: int) -> float:
     return float(x[k] + (np.clip(0.5 * (a[k - 1] - a[k + 1]) / den, -0.5, 0.5) if den else 0.0) * (x[k + 1] - x[k]))
 
 
-def _inside(px: np.ndarray, py: np.ndarray, outline: np.ndarray) -> np.ndarray:
-    """Points inside a polygon (N, 2), by counting edge crossings."""
-    out = np.zeros(np.broadcast(px, py).shape, bool)
-    for (x0, y0), (x1, y1) in zip(outline, np.roll(outline, -1, axis=0)):
-        if y0 != y1:
-            out ^= ((y0 > py) != (y1 > py)) & (px < (x1 - x0) * (py - y0) / (y1 - y0) + x0)
-    return out
-
-
 def _shadow_masks(image: SonarImage, truth: GroundTruth, cfg: SimConfig) -> dict[str, np.ndarray]:
     masks = {}
     if cfg.reverberation.enabled:
         r, u = image.range_m[:, None], image.sin_bearing[None]
         for t in truth.targets:
-            if len(t.shadow_outline_ne_m) > 2:
-                ne = np.array(t.shadow_outline_ne_m)
+            for ne in t.shadow_loops:
                 rr, uu = image_coordinates(cfg, np.column_stack([ne, np.full(len(ne), cfg.environment.water_depth_m)]))
-                masks[t.id] = _inside(u, r, np.column_stack([uu, rr]))
+                masks[t.id] = masks.get(t.id, False) ^ points_inside(u, r, np.column_stack([uu, rr]))
     return masks
 
 

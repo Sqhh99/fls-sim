@@ -5,21 +5,28 @@ Shadows come from the same ray test as the simulation, so the drawing cannot dis
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.spatial import ConvexHull, QhullError
 
 from ..config.models import SimConfig
 from ..geometry.array import ReceiveArray
 from ..geometry.frames import ArrayPose, bearing_elevation_cone
-from ..geometry.occlusion import Blocker, shadow_outline
+from ..geometry.occlusion import Blocker, shadow_loops
+from ..geometry.outline import join_loops
 from ..physics.absorption import Medium
 from .seafloor import ring_layout
 
 
 @dataclass(frozen=True)
 class TargetPreview:
+    """What to draw for one target.
+
+    Outlines hold one closed loop for a convex solid. A model can have several, separated by a row of NaN; the inside
+    is where an odd number of loops surround a point. :func:`split_loops` takes them apart.
+    """
+
     id: str
     name: str
     position_ned_m: tuple[float, float, float]
@@ -34,7 +41,7 @@ class TargetPreview:
     hidden_by: str | None         # id of the target that blocks this one
     in_view: bool                 # inside the recorded range and the image sector
     vertices: np.ndarray          # (V, 3) surface of the solid in the world, empty for points
-    faces: list[tuple[int, ...]]  # vertex indices of every flat face
+    faces: Sequence             # vertex indices of every flat face
 
 
 @dataclass(frozen=True)
@@ -51,13 +58,6 @@ class ScenePreview:
     raw_size_mb: float                # float32 passband
     array_ends_ned: np.ndarray        # (2, 3) first and last element
     beam_ned: np.ndarray              # (2, K, 3) upper and lower edge of the imaged beam, ends of rays from the sonar
-
-
-def _hull(points: np.ndarray) -> np.ndarray:
-    try:
-        return points[ConvexHull(points).vertices]
-    except (QhullError, ValueError):
-        return points
 
 
 def _sector(center: np.ndarray, az0: float, half: float, r0: float, r1: float) -> np.ndarray:
@@ -89,14 +89,14 @@ def scene_preview(cfg: SimConfig) -> ScenePreview:
         foot = prof = shadow = np.empty((0, 2))
         span = None
         if solid is not None:
-            pts = solid.skeleton()
-            foot = _hull(pts[:, :2])
-            prof = _hull(np.column_stack([np.linalg.norm(pts[:, :2] - ne, axis=1), pts[:, 2]]))
+            foot = join_loops(solid.silhouettes(lambda q: q[:, :2]))
+            prof = join_loops(solid.silhouettes(
+                lambda q: np.column_stack([np.linalg.norm(q[:, :2] - ne, axis=1), q[:, 2]])))
             if cfg.reverberation.shadow_mode != "off":
-                shadow = shadow_outline(solid, tx, depth, r_max, rays=41)
+                shadow = join_loops(shadow_loops(solid, tx, depth, r_max, rays=41))
             if len(shadow):
                 g = np.linalg.norm(shadow - ne, axis=1)
-                span = (float(g.min()), float(g.max()))
+                span = (float(np.nanmin(g)), float(np.nanmax(g)))
         hidden = next((k for k, b in solids.items() if b is not None and k != t.id and b.blocks(tx, p[None])[0]), None)
         forward = float(pose.to_array(p)[0]) > 0
         vertices, faces = solid.mesh() if solid is not None else (np.empty((0, 3)), [])

@@ -190,7 +190,7 @@ TEXT = {
         "送信音線 = 送波器からの音線。送信と受信 = 8 個のサブアレイへ戻る音線も追加。オフ = 陰影なし",
     "Unique identifier": "一意の識別子", "Display name": "表示名",
     "Target center in world NED at transmit time": "送信時刻における目標中心の位置（ワールド NED 座標系）",
-    "Target velocity in world NED": "目標の速度（ワールド NED 座標系）", "Shape used for shadow and highlights": "陰影とハイライトに使う形状",
+    "Target velocity in world NED": "目標の速度（ワールド NED 座標系）",
     "Length, width, height. Sphere: length is the diameter. Cylinder: length along its axis, width is the diameter":
         "長さ、幅、高さ。球: 長さが直径。円柱: 長さは軸方向、幅が直径",
     "Heading of the length axis, clockwise from north": "長さ軸の方位角、北から時計回り", "Orientation of a cylinder": "円柱の向き",
@@ -397,11 +397,58 @@ TEXT = {
     "Sparsity weight": "スパース性の重み",
     "Sparsity weight relative to the strongest beam of a range row": "スパース性の重み。距離行で最も強いビームに対する比",
     "Echoes per row": "行あたりのエコー数", "Echoes extracted from every range row": "各距離行から取り出すエコーの数",
+    # target library and 3D models
+    ".obj or .stl file": ".obj または .stl ファイル",
+    "3D models": "3D モデル",
+    "Choose a 3D model": "3D モデルの選択",
+    "Import a 3D model...": "3D モデルの読み込み...",
+    "Could not import the model": "モデルを読み込めませんでした",
+    "The model has no length along its forward axis.": "モデルの前方軸に沿った長さがありません。",
+    "Library": "ライブラリ",
+    "Add a point target": "点目標を追加",
+    "Add a fish, a ship, a diver, a simple solid or your own 3D model":
+        "魚、船、ダイバー、単純な立体、または独自の 3D モデルを追加",
+    "Model file": "モデルファイル",
+    "Forward axis": "前方軸",
+    "Up axis": "上方軸",
+    "Size from": "寸法の決め方",
+    "Meters per unit": "1 単位あたりのメートル",
+    "Position marks": "位置の基準点",
+    "3D model, .obj or .stl. Relative paths start at the configuration file":
+        "3D モデル（.obj または .stl）。相対パスは設定ファイルのフォルダーが基準",
+    "Axis of the model file that points forward, along the length": "モデルファイルで前方（長さ方向）を指す軸",
+    "Axis of the model file that points up": "モデルファイルで上を指す軸",
+    "Meters per unit of the model file, for example 0.001 for millimeters":
+        "モデルファイルの 1 単位あたりのメートル数。ミリメートルなら 0.001",
+    "Pitch of the target, front up positive": "目標のピッチ角、前上がりが正",
+    "Roll of the target about its length axis, starboard down positive": "目標の長さ軸まわりのロール角、右舷下がりが正",
+    "Point of the model that sits at the target position: the middle of its bounding box or of its underside":
+        "目標位置に合わせるモデル上の点: 外接直方体の中心または底面の中心",
+    "length = scale evenly to the given length; dimensions = stretch to length, width and height; scale = multiply the units of the file by a factor":
+        "length = 指定した長さに等倍で合わせる、dimensions = 長さ・幅・高さに引き伸ばす、scale = ファイルの単位に係数を掛ける",
+    "Shape used for shadow and highlights: a simple solid, a built-in model, or mesh for a model file":
+        "陰影とハイライトに使う形状: 単純な立体、内蔵モデル、またはモデルファイルを使う mesh",
+    "Single fish. The flank over the swim bladder returns most of the echo.":
+        "魚 1 匹。浮き袋の上の体側がエコーの大部分を返します。",
+    "Small vessel with a wheelhouse and a mast, afloat or as a wreck on the seafloor.":
+        "操舵室とマストのある小型船。浮いた状態でも海底の沈船としても使えます。",
+    "Swimming diver with a steel air tank, which returns most of the echo.":
+        "泳ぐダイバー。鋼製の空気タンクがエコーの大部分を返します。",
+    "Target library": "目標ライブラリ",
+    "3D model file": "3D モデルファイル",
+    "Fish": "魚",
+    "Ship": "船",
+    "Diver": "ダイバー",
+    "Length, keep proportions": "長さ（比率を維持）",
+    "Length, width and height": "長さ・幅・高さ",
+    "Units of the file": "ファイルの単位",
+    "Center": "中心",
+    "Middle of the underside": "底面の中心",
 }
 
 MESSAGES = {
     # progress
-    "done": "完了", "target {id}": "目標 {id}", "full seafloor, {n} scatterers": "海底全体、散乱体 {n} 個",
+    "done": "完了", "full seafloor, {n} scatterers": "海底全体、散乱体 {n} 個",
     "{n} scatterers, {kernel}": "散乱体 {n} 個、{kernel}", "{n} scatterers": "散乱体 {n} 個", "{p}% of the seafloor": "海底の {p}% が完了",
     "element errors and noise": "素子誤差と雑音", "bandpass, TVG and ADC": "帯域通過、TVG、ADC", "IQ down-conversion": "IQ ダウンコンバート",
     "ground truth": "真値", "matched filter": "整合フィルタ", "beamforming": "ビーム形成", "measuring {id}": "{id} を計測中",
@@ -440,7 +487,6 @@ MESSAGES = {
     "lower band edge must be above 0 Hz": "帯域の下端は 0 Hz より高い必要があります",
     "reverberation.max_range_m must exceed min_range_m": "reverberation.max_range_m は min_range_m より大きい必要があります",
     "target {id}: dimensions must be positive": "目標 {id}: 寸法は正である必要があります",
-    "target {id}: the highlight model needs a sphere, box or cylinder": "目標 {id}: ハイライトモデルには球、直方体、円柱のいずれかが必要です",
     "tvg.max_gain_db must not be below min_gain_db": "tvg.max_gain_db は min_gain_db 以上である必要があります",
     "receiver.bandpass_hz must be two increasing positive frequencies": "receiver.bandpass_hz は昇順の正の周波数 2 つである必要があります",
     "noise_field.coherence is 'custom' but custom_csv is empty": "noise_field.coherence が 'custom' ですが custom_csv が空です",
@@ -475,4 +521,32 @@ MESSAGES = {
     "cannot write to {path}: {error}": "{path} に書き込めません: {error}", "cannot read {path}: {error}": "{path} を読み込めません: {error}",
     "{names} exceeds the 2 GB limit of the .mat format; use .bin instead": "{names} が .mat 形式の 2 GB の上限を超えています。.bin を使用してください",
     "the top level of a configuration file must be a mapping": "設定ファイルの最上位はマッピングである必要があります",
+    # target library and 3D models
+    "model targets": "内蔵モデル", "Target strength of built-in models, largest error": "内蔵モデルの目標強度、最大誤差",
+    "Drawn against simulated shadow, area that differs": "描画と計算の陰影で異なる面積",
+    "target {id}: the highlight model needs a shape with a surface":
+        "目標 {id}: ハイライトモデルには表面のある形状が必要です",
+    "target {id}: shape is 'mesh' but mesh_file is empty":
+        "目標 {id}: shape が 'mesh' ですが mesh_file が空です。モデルファイルを選んでください",
+    "target {id}: the model file must be .obj or .stl; convert other formats first":
+        "目標 {id}: モデルファイルは .obj か .stl である必要があります。他の形式は先に変換してください",
+    "target {id}: mesh_forward and mesh_up must be different axes":
+        "目標 {id}: 前方軸と上方軸は異なる軸である必要があります",
+    "target {id}: mesh_file needs shape 'mesh', not '{shape}'":
+        "目標 {id}: mesh_file を使うには shape が '{shape}' ではなく 'mesh' である必要があります",
+    "target {id}: the projector sees no part of the surface; is it inside the model?":
+        "目標 {id}: 送波器から表面がまったく見えません。モデルの内部にありませんか",
+    # After all other texts that start with a target, and before those that start with any name.
+    "target {id}: {msg}": "目標 {id}: {msg}", "target {id}": "目標 {id}",
+    "{name}, line {n}: not a valid vertex or face": "{name}、{n} 行目: 有効な頂点または面ではありません",
+    "{name}: a coordinate is not a finite number": "{name}: 有限の数でない座標があります",
+    "{name}: a vertex is not three numbers": "{name}: 頂点が 3 つの数値ではありません",
+    "{name}: more than {n} triangles": "{name}: 三角形が {n} 個を超えています",
+    "{name}: not an STL file, or cut short": "{name}: STL ファイルではないか、途中で切れています",
+    "{name}: only .obj and .stl models can be read": "{name}: 読み込めるのは .obj と .stl のモデルだけです",
+    "{name}: the file ends inside a triangle": "{name}: ファイルが三角形の途中で終わっています",
+    "{name}: the file holds no faces": "{name}: ファイルに面がありません",
+    "{name}: the file is larger than {n} MB": "{name}: ファイルが {n} MB を超えています",
+    "the model has no length along its forward axis": "モデルの前方軸に沿った長さがありません",
+    "the model has no surface": "モデルに表面がありません",
 }

@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path as FilePath
 from typing import Any
 
 from PySide6 import QtWidgets
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 
+from ...core.api import LIBRARY, MeshError, inspect_model
 from ...core.config.models import TargetConfig
-from ..i18n import tr
+from ..i18n import tr, tr_message
+from .editors import choose_model
 from .form import ModelForm, Path
+from .labels import choice
 
 COLUMNS = ("ID", "North", "East", "Depth", "TS (dB)")
+SIMPLE = ("point", "sphere", "box", "cylinder")
+# Fields of a model file that change its proportions.
+_MODEL_FIELDS = {"mesh_file", "mesh_forward", "mesh_up", "mesh_fit", "dimensions_m"}
 
 
 class TargetPanel(QtWidgets.QWidget):
@@ -35,10 +42,15 @@ class TargetPanel(QtWidgets.QWidget):
         self.table.setFixedHeight(150)
         self.table.setAccessibleName(tr("Targets"))
         self.add_button = QtWidgets.QPushButton(tr("Add"))
+        self.add_button.setToolTip(tr("Add a point target"))
+        self.library_button = QtWidgets.QPushButton(tr("Library"))
+        self.library_button.setToolTip(tr("Add a fish, a ship, a diver, a simple solid or your own 3D model"))
+        self.library_button.setMenu(self._library_menu())
         self.copy_button = QtWidgets.QPushButton(tr("Duplicate"))
         self.delete_button = QtWidgets.QPushButton(tr("Delete"))
         row = QtWidgets.QHBoxLayout()
-        for b in (self.add_button, self.copy_button, self.delete_button):
+        row.setSpacing(6)
+        for b in (self.add_button, self.library_button, self.copy_button, self.delete_button):
             row.addWidget(b)
         row.addStretch(1)
         self.form = ModelForm(TargetConfig, ("target",))
@@ -101,13 +113,50 @@ class TargetPanel(QtWidgets.QWidget):
     def _on_edit(self, path: Path, value: Any) -> None:
         t = self.items[self.row]
         t[path[-1]] = value
-        # A point has no surface to spread highlights on.
-        if path[-1] == "shape" and value == "point" and t["echo_model"] != "point":
-            t["echo_model"] = "point"
-            self.form.load(t)
+        if path[-1] == "shape":
+            self._change_shape(t, value)
+        elif t["shape"] == "mesh" and path[-1] in _MODEL_FIELDS:
+            self._follow_model(t)
         with QSignalBlocker(self.table):
             self._write_row(self.row)
         self.edited.emit()
+
+    def _change_shape(self, t: dict[str, Any], shape: str) -> None:
+        """Bring the fields that belong to the shape in line. Position, motion and target strength stay."""
+        if shape in LIBRARY:
+            t["dimensions_m"], t["echo_model"] = LIBRARY[shape].dimensions_m, LIBRARY[shape].echo_model
+        elif shape == "point":
+            t["echo_model"] = "point"               # a point has no surface to spread highlights on
+        elif shape == "mesh":
+            t["echo_model"] = "highlights"
+        if shape != "mesh":
+            t["mesh_file"] = None
+        self.form.load(t)
+
+    def _follow_model(self, t: dict[str, Any]) -> None:
+        """Show the width and height that a model gets when its length sets the size."""
+        if t["mesh_fit"] != "length" or not t["mesh_file"]:
+            return
+        try:
+            length, *others = inspect_model(t["mesh_file"], t["mesh_forward"], t["mesh_up"]).size
+        except MeshError:
+            return                                  # the panel reports it
+        if length > 0:
+            k = t["dimensions_m"][0] / length
+            t["dimensions_m"] = (t["dimensions_m"][0], *(max(float(f"{q * k:.4g}"), 1e-6) for q in others))
+            for cell, v in zip(self.form.editors["target", "dimensions_m"].cells[1:], t["dimensions_m"][1:]):
+                cell.set_value(v)
+
+    def model_problems(self) -> list[tuple[int, str]]:
+        """Row and reason for every model file that cannot be used."""
+        out = []
+        for i, t in enumerate(self.items):
+            if t["shape"] == "mesh" and t["mesh_file"]:
+                try:
+                    inspect_model(t["mesh_file"], t["mesh_forward"], t["mesh_up"])
+                except MeshError as exc:
+                    out.append((i, tr_message(str(exc))))
+        return out
 
     def _new_id(self) -> str:
         used, n = {t["id"] for t in self.items}, len(self.items) + 1
@@ -115,11 +164,52 @@ class TargetPanel(QtWidgets.QWidget):
             n += 1
         return f"T{n}"
 
+    def _library_menu(self) -> QtWidgets.QMenu:
+        menu = QtWidgets.QMenu(self)
+        menu.setToolTipsVisible(True)
+        for shape in (*LIBRARY, None, *SIMPLE, None):
+            if shape is None:
+                menu.addSeparator()
+                continue
+            act = menu.addAction(choice(shape))
+            act.setData(shape)
+            if shape in LIBRARY:
+                act.setToolTip(tr(LIBRARY[shape].summary))
+            act.triggered.connect(lambda *_, s=shape: self.add_shape(s))
+        self.import_action = menu.addAction(tr("Import a 3D model..."))
+        self.import_action.triggered.connect(self.import_model)
+        return menu
+
     def add(self) -> None:
+        self.add_shape("point")
+
+    def import_model(self) -> None:
+        """Ask for a model file and add it at a plausible size."""
+        name = choose_model(self, "")
+        if not name:
+            return
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            length, width, height = inspect_model(name).size
+            problem = "" if length > 0 else tr("The model has no length along its forward axis.")
+        except MeshError as exc:
+            problem = tr_message(str(exc))
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if problem:
+            QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, tr("Could not import the model"), problem, parent=self).open()
+            return
+        # Files do not say their unit. Take meters, else millimeters, else make it one meter long.
+        k = next((q for q in (1.0, 1e-3) if 0.05 <= length * q <= 200), 1 / length)
+        self.add_shape("mesh", mesh_file=str(FilePath(name)), name=FilePath(name).stem, echo_model="highlights",
+                       dimensions_m=tuple(max(float(f"{q * k:.4g}"), 1e-6) for q in (length, width, height)))
+
+    def add_shape(self, shape: str, **fields) -> None:
+        """Add a target of one type, with the size and strength from the catalog if it is a built-in one."""
         pos = list(self.anchor)
         pos[1] += 5.0 * len(self.items)          # beside earlier targets, not on top of them
-        t = TargetConfig(id=self._new_id(), position_ned_m=tuple(pos)).model_dump()
-        t["name"] = t["id"]
+        t = TargetConfig(id=self._new_id(), position_ned_m=tuple(pos), shape=shape, **fields).model_dump()
+        t["name"] = t["name"] or (choice(shape) if shape in LIBRARY else t["id"])
         self.items.append(t)
         self._refill(len(self.items) - 1)
         self.edited.emit()

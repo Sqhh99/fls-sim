@@ -25,8 +25,8 @@ def target_scatterers(t: TargetConfig, blockers: list[Blocker], tx_w: np.ndarray
                       rng: np.random.Generator) -> ScattererBatch:
     """Scatterers of one target. Their summed mean-square amplitude equals the target strength.
 
-    Parts hidden behind other targets get zero amplitude. A target never hides itself; the
-    highlight model places points only on the lit side.
+    Parts hidden behind other targets get zero amplitude. A target needs no such test against itself:
+    the highlight model places points only where the projector sees the surface.
     """
     total = 10.0 ** (t.target_strength_db / 10.0)
     v = np.asarray(t.velocity_ned_mps, float)
@@ -35,8 +35,8 @@ def target_scatterers(t: TargetConfig, blockers: list[Blocker], tx_w: np.ndarray
         amp = np.array([np.sqrt(total)], complex)
     else:
         own = Blocker.from_target(t)
-        pos, cosi = own.lit_surface(tx_w, t.num_highlights, rng)
-        amp = (rng.normal(size=cosi.size) + 1j * rng.normal(size=cosi.size)) * cosi
+        pos, gain = own.lit_surface(tx_w, t.num_highlights, rng)
+        amp = (rng.normal(size=gain.size) + 1j * rng.normal(size=gain.size)) * gain
         amp = amp * np.sqrt(total / np.sum(np.abs(amp) ** 2))
     at_reflection = pos + v * leg_time(pos - tx_w, np.broadcast_to(v, pos.shape), c)[:, None]
     for b in blockers:

@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from ..i18n import tr
 from . import labels
 from .editors import (BoolEdit, ChoiceEdit, IntegerText, IntListEdit, NumberEdit, OptionalNumber, PathEdit, TextEdit,
-                      VectorEdit, mark)
+                      VectorEdit, choose_model, mark)
 
 Path = tuple[str, ...]
 _FALLBACK = {"spacing_m": 0.0075, "sound_speed_mps": 1500.0, "horizontal_sector_deg": 130.0, "vertical_beamwidth_deg": 20.0,
@@ -57,6 +57,8 @@ def make_editor(name: str, info) -> QtWidgets.QWidget:
         w = OptionalNumber(NumberEdit(low, high, suffix), tr(labels.EMPTY.get(name, "off")), _FALLBACK.get(name, low or 0.0))
     elif name.endswith("_csv"):
         w = PathEdit()
+    elif name == "mesh_file":
+        w = PathEdit(tr(".obj or .stl file"), choose_model)
     else:
         w = TextEdit()
     tip = tr(info.description or "")
@@ -148,6 +150,9 @@ class ModelForm(QtWidgets.QWidget):
                 parent = labels.SHOW_WHEN.get(rule[0])
                 if parent and parent[0] in self.editors:
                     on = on and self.editors[parent[0]].get() in parent[1]
+                hide = labels.HIDE_WHEN.get(path)
+                if hide:
+                    on = on and any(self.editors[q].get() != v for q, v in hide.items())
                 self._form.setRowVisible(row, on)
 
     def load(self, data: dict[str, Any], root: Path | None = None) -> None:

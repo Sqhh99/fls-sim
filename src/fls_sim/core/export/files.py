@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
-from dataclasses import asdict, fields
+from dataclasses import MISSING, asdict, fields
 from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat, savemat
 
-from ..config.io import config_to_text
+from ..config.io import anchored, config_to_text
 from ..config.models import OutputConfig, SimConfig
 from ..progress import CancelToken
 from ..results import GroundTruth, PingResult, RunStats, TargetTruth
@@ -81,7 +81,7 @@ def export(ping: PingResult, cfg: SimConfig, opts: OutputConfig | None = None, *
             cancel.raise_if_cancelled()
         (tmp / "ground_truth.json").write_text(json.dumps(ground_truth_dict(ping.truth, cfg), indent=2),
                                                encoding="utf-8")
-        (tmp / "config.yaml").write_text(config_to_text(cfg), encoding="utf-8")
+        (tmp / "config.yaml").write_text(config_to_text(anchored(cfg)), encoding="utf-8")
         done = []
         for f in sorted(tmp.iterdir()):
             target = dest / f.name
@@ -125,7 +125,7 @@ def _export_mat(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path)
     data: dict = {"format_version": FORMAT_VERSION, "fs_hz": ping.fs, "fs_iq_hz": ping.fs_iq, "t0_s": ping.t0,
                   "volts_per_lsb": ping.volts_per_lsb, "tvg_db": ping.tvg_db[None],
                   "center_frequency_hz": cfg.waveform.center_frequency_hz,
-                  "element_positions_m": prepare(cfg).array.positions_a, "config_yaml": config_to_text(cfg),
+                  "element_positions_m": prepare(cfg).array.positions_a, "config_yaml": config_to_text(anchored(cfg)),
                   "ground_truth_json": json.dumps(ground_truth_dict(ping.truth, cfg))}
     if opts.passband:
         if opts.dtype == "int32":
@@ -146,6 +146,8 @@ def _truth_from_dict(d: dict) -> GroundTruth:
     def pick(cls, src):
         out = {}
         for f in fields(cls):
+            if f.name not in src and (f.default is not MISSING or f.default_factory is not MISSING):
+                continue                     # written by an earlier version
             v = src.get(f.name)
             out[f.name] = inf if v is None and f.name.endswith("snr_db") else -inf if v is None and f.name.endswith(
                 "_db") else v

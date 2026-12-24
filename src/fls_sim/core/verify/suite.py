@@ -10,8 +10,10 @@ import numpy as np
 import psutil
 import scipy.fft as sfft
 
+from ..config.library import LIBRARY
 from ..config.models import SimConfig
-from ..engine import PingSetup, ground_truth, prepare, receive, simulate, synthesize_echoes
+from ..engine import PingSetup, ground_truth, prepare, receive, simulate, synthesize_echoes, target_truth
+from ..geometry.outline import points_inside
 from ..kernels import ScattererBatch, make_kernel
 from ..processing.beamformer import beamform
 from ..processing.matched_filter import compress, pressure_spectrum
@@ -19,6 +21,7 @@ from ..progress import CancelToken, ProgressFn, Reporter
 from ..receiver.frontend import quantize
 from ..receiver.noise import coherence_matrix
 from ..results import GroundTruth, PingResult, RunStats
+from ..scene.targets import target_scatterers
 from .metrics import TargetMeasurement, background_power, measure_target
 from .report import Check, VerificationReport
 from .theory import array_weights, spectral_window
@@ -445,7 +448,39 @@ def _adc(cfg: SimConfig, out: VerificationReport) -> None:
     out.checks.append(Check("physics", f"ADC SNR at {adc.bits} bits", float(snr), 6.02 * adc.bits + 1.76, 1.0, "dB"))
 
 
-PHYSICS = (_kernel_agreement, _moving_target, _seafloor_statistics, _shadow, _noise_field, _adc)
+def _model_targets(cfg: SimConfig, out: VerificationReport) -> None:
+    """Echo power of the built-in models at several aspects, and drawn against simulated shadows."""
+    base = _floor_case(cfg)
+    depth = base.environment.water_depth_m
+    setup = prepare(base)
+    az, o = setup.pose.look_azimuth_rad, setup.pose.origin_w
+
+    def model(shape: str, heading: float, size: float) -> dict:
+        l, w, h = (size / LIBRARY[shape].dimensions_m[0] * q for q in LIBRARY[shape].dimensions_m)
+        return dict(id=shape, shape=shape, position_ned_m=(o[0] + 30 * np.cos(az), o[1] + 30 * np.sin(az), depth - 0.6 * h),
+                    heading_deg=float(np.degrees(az)) % 360 + heading, dimensions_m=(l, w, h))
+
+    error, wrong = 0.0, 0.0
+    for shape in LIBRARY:
+        for heading in (0.0, 50.0, 90.0, -135.0):
+            t = _edit(base, targets=[model(shape, heading, 6.0)]).targets[0]
+            amp = target_scatterers(t, [], setup.plan.tx_w, setup.plan.c, np.random.default_rng(cfg.seed)).amp
+            error = max(error, abs(10 * np.log10(np.sum(np.abs(amp) ** 2)) - t.target_strength_db))
+        # The scatterers that the simulation silences against the outline in the ground truth.
+        s = prepare(_edit(base, targets=[model(shape, 50.0, 6.0)]))
+        loops = target_truth(s, 0).shadow_loops
+        hidden = drawn = np.zeros(0, bool)
+        for batch, _ in s.seafloor.batches(200_000):
+            inside = np.zeros(len(batch), bool)
+            for q in loops:
+                inside ^= points_inside(batch.pos_w[:, 0], batch.pos_w[:, 1], q)
+            hidden, drawn = np.append(hidden, batch.amp == 0), np.append(drawn, inside)
+        wrong = max(wrong, float(np.mean(hidden != drawn) / max(np.mean(hidden), 1e-12)))
+    out.checks.append(Check("physics", "Target strength of built-in models, largest error", error, 0, 1e-6, "dB", "at_most"))
+    out.checks.append(Check("physics", "Drawn against simulated shadow, area that differs", 100 * wrong, 0, 3.0, "%", "at_most"))
+
+
+PHYSICS = (_kernel_agreement, _moving_target, _seafloor_statistics, _shadow, _model_targets, _noise_field, _adc)
 
 
 # --------------------------------------------------------------------------- full-size checks

@@ -11,8 +11,8 @@ from fls_sim.cli.main import main
 from fls_sim.core.api import beams_per_cell, image_coordinates, measure_image, prepare, scene_preview, seafloor_drape, simulate
 from fls_sim.core.config.presets import golden_reference, shadow_demo
 from fls_sim.core.geometry.occlusion import Blocker
+from fls_sim.core.geometry.outline import points_inside
 from fls_sim.core.processing.imaging import form_images
-from fls_sim.core.verify.compare import _inside
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +55,7 @@ def test_targets_outside_the_image_are_left_out(scene):
 def test_points_inside_a_polygon():
     square = np.array([[0, 0], [2, 0], [2, 2], [0, 2]])
     x, y = np.array([1, 3, -1, 1, 0.1]), np.array([1, 1, 1, 3, 1.9])
-    np.testing.assert_array_equal(_inside(x, y, square), [True, False, False, False, True])
+    np.testing.assert_array_equal(points_inside(x, y, square), [True, False, False, False, True])
 
 
 def test_shadow_contrast_counts_the_shadow(scene):
@@ -68,7 +68,7 @@ def test_shadow_contrast_counts_the_shadow(scene):
     box = next(t for t in ping_truth.targets if t.id == "BOX")
     ne = np.array(box.shadow_outline_ne_m)
     rr, uu = image_coordinates(cfg, np.column_stack([ne, np.full(len(ne), cfg.environment.water_depth_m)]))
-    data[_inside(u[None], r[:, None], np.column_stack([uu, rr]))] *= 0.1
+    data[points_inside(u[None], r[:, None], np.column_stack([uu, rr]))] *= 0.1
     m = next(m for m in measure_image(replace(das, data=data, range_m=r, sin_bearing=u), ping_truth, cfg) if m.id == "BOX")
     assert m.shadow_db == pytest.approx(20, abs=1.0)
 

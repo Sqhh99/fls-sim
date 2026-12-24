@@ -28,7 +28,7 @@ def _parse(text: str, suffix: str) -> dict[str, Any]:
 
 
 def load_config(path: str | Path) -> SimConfig:
-    """Read a configuration. Relative CSV paths are resolved against the file's folder."""
+    """Read a configuration. Relative paths of CSV and model files are resolved against the file's folder."""
     path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
@@ -38,6 +38,9 @@ def load_config(path: str | Path) -> SimConfig:
     for section, key in (("array", "table_csv"), ("noise_field", "custom_csv")):
         _resolve(data.get(section), key, path.parent)
     _resolve((data.get("receiver") or {}).get("tvg"), "curve_csv", path.parent)
+    targets = data.get("targets")
+    for t in targets if isinstance(targets, list) else ():
+        _resolve(t, "mesh_file", path.parent)
     try:
         return SimConfig.model_validate(data)
     except ValueError as exc:
@@ -45,10 +48,20 @@ def load_config(path: str | Path) -> SimConfig:
 
 
 def _resolve(section: Any, key: str, base: Path) -> None:
-    if isinstance(section, dict) and section.get(key):
+    if isinstance(section, dict) and isinstance(section.get(key), str) and section[key]:
         p = Path(section[key])
         if not p.is_absolute():
             section[key] = str((base / p).resolve())
+
+
+def _with_model_paths(cfg: SimConfig, change) -> SimConfig:
+    return cfg.model_copy(update={"targets": [
+        t.model_copy(update={"mesh_file": change(Path(t.mesh_file).absolute())}) if t.mesh_file else t for t in cfg.targets]})
+
+
+def anchored(cfg: SimConfig) -> SimConfig:
+    """Copy with absolute paths to model files, which stays valid when it is written to another folder."""
+    return _with_model_paths(cfg, str)
 
 
 def config_to_text(cfg: SimConfig, fmt: str = "yaml") -> str:
@@ -59,7 +72,15 @@ def config_to_text(cfg: SimConfig, fmt: str = "yaml") -> str:
 
 
 def save_config(cfg: SimConfig, path: str | Path) -> Path:
+    """Write a configuration. Model files in its folder, or below, get relative paths, so the folder can be moved."""
     path = Path(path)
+    base = path.parent.resolve()
+
+    def portable(p: Path) -> str:
+        p = p.resolve()
+        return p.relative_to(base).as_posix() if p.is_relative_to(base) else str(p)
+
+    cfg = _with_model_paths(cfg, portable)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config_to_text(cfg, "json" if path.suffix.lower() == ".json" else "yaml"), encoding="utf-8")
     return path

@@ -38,6 +38,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "fls_sim.gui" = ["assets/*.svg", "assets/*.png"]
 "fls_sim.core.export" = ["matlab_code/*.m"]
+"fls_sim.core.geometry" = ["models/*.obj", "models/README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
