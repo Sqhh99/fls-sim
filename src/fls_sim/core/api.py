@@ -17,10 +17,11 @@ from .verify.compare import ImageMetrics, beams_per_cell, measure_image
 from .verify.suite import SceneMeasurement, VerificationReport, golden_scene, measure, verify
 
 
-def warm_up() -> float:
+def warm_up(cancel: CancelToken | None = None) -> float:
     """Compile and load every kernel with a tiny scene. Returns the time taken in seconds.
 
     The first start on a machine compiles the Numba loops; later starts load them from a cache.
+    ``cancel`` takes effect between two kernels, because a compilation cannot be interrupted.
     """
     import time
 
@@ -34,7 +35,7 @@ def warm_up() -> float:
     data["reverberation"].update(enabled=True, max_range_m=10.5)
     data["targets"][0].update(position_ned_m=(11.0, 0.0, 10.0), shape="fish")
     cfg = SimConfig.model_validate(data)
-    form_image(simulate(cfg), cfg)
+    form_image(simulate(cfg, cancel=cancel), cfg, cancel=cancel)
     return time.perf_counter() - t
 
 

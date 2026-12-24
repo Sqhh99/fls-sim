@@ -4,7 +4,8 @@ A unit echo at beam l gives the complex value G[k, l] at beam k, so a row of bea
 exact spherical delays, the pulse spectrum and the element weights, which makes the model right for wideband pulses
 too. Echoes from other ranges are not in the model and act as noise.
 
-Every function takes ``b`` (beams, rows) and returns an array of the same shape.
+Every function takes ``b`` (beams, rows) and returns an array of the same shape. ``check`` is called in every iteration
+and raises to cancel.
 """
 
 from __future__ import annotations
@@ -13,10 +14,12 @@ import math
 
 import numpy as np
 
+from ..progress import Check, never
 from ..verify.theory import image_delays, spectral_window
 from .channels import power
 
 _TINY = 1e-300
+_MATRIX_BYTES = 2e6        # largest batch of matrices of one thread; larger ones are not faster
 
 
 def range_zones(r_min: float, r_max: float, count: int) -> np.ndarray:
@@ -35,7 +38,7 @@ def model_zones(setup, r_min: float, r_max: float) -> int:
     return int(np.clip(math.ceil(2 * phase), 1, 48))
 
 
-def beam_response(setup, r: float, u: np.ndarray, weights: np.ndarray) -> np.ndarray:
+def beam_response(setup, r: float, u: np.ndarray, weights: np.ndarray, check: Check = never) -> np.ndarray:
     """G (beams, beams): value of beam k for a unit echo in the direction of beam l at range r."""
     pos, pulse = setup.array.positions_a, setup.plan.pulse
     tau = image_delays(pos, setup.tx_a, np.full(u.shape, r), u, setup.medium.c)          # (M, K)
@@ -45,6 +48,7 @@ def beam_response(setup, r: float, u: np.ndarray, weights: np.ndarray) -> np.nda
     q = np.abs(pulse.spectrum(f)) ** 2 * spectral_window(setup.cfg.imaging, pulse, f)
     g = np.zeros((u.size, u.size), complex)
     for fi, qi in zip(f, q / q.sum()):
+        check()
         e = np.exp(2j * np.pi * fi * tau)
         g += (e.T * (qi * weights)) @ e.conj()
     return g
@@ -52,7 +56,7 @@ def beam_response(setup, r: float, u: np.ndarray, weights: np.ndarray) -> np.nda
 
 # --------------------------------------------------------------------------- deconvolution
 
-def richardson_lucy(p: np.ndarray, response: np.ndarray, iterations: int) -> np.ndarray:
+def richardson_lucy(p: np.ndarray, response: np.ndarray, iterations: int, check: Check = never) -> np.ndarray:
     """Non-negative deconvolution of beam powers ``p`` with ``response`` = |G|^2 (Richardson 1972, Lucy 1974).
 
     A fully resolved echo gets its own power. Every step keeps sum(column * result) equal to the total power of a
@@ -62,15 +66,18 @@ def richardson_lucy(p: np.ndarray, response: np.ndarray, iterations: int) -> np.
     k = response / column.T
     q = p.copy()
     for _ in range(iterations):
+        check()
         q = q * (k.T @ (p / np.maximum(k @ q, _TINY)))
     return q / column
 
 
-def clean(b: np.ndarray, g: np.ndarray, iterations: int, gain: float, restore: np.ndarray | None) -> np.ndarray:
+def clean(b: np.ndarray, g: np.ndarray, iterations: int, gain: float, restore: np.ndarray | None,
+          check: Check = never) -> np.ndarray:
     """Coherent CLEAN (Hoegbom 1974). ``restore`` (beams, beams) is the clean beam; None keeps bare components."""
     left, comp = b.astype(complex), np.zeros(b.shape, complex)
     rows = np.arange(b.shape[1])
     for _ in range(iterations):
+        check()
         k = np.argmax(power(left), axis=0)
         a = gain * left[k, rows]
         comp[k, rows] += a
@@ -97,8 +104,17 @@ def whitening(g: np.ndarray, tolerance: float = 0.1) -> tuple[np.ndarray, np.nda
     return vh / root, vh * root
 
 
-def _solve_model(a: np.ndarray, y: np.ndarray, p: np.ndarray, noise: np.ndarray):
+def _solve_model(a: np.ndarray, y: np.ndarray, p: np.ndarray, noise: np.ndarray, check: Check):
     """For R = A diag(p) A^H + diag(noise) and every row: a_k^H R^-1 y, a_k^H R^-1 a_k, R^-1 y and diag(R^-1)."""
+    step = max(1, int(_MATRIX_BYTES / (16 * a.size)))
+    parts = []
+    for i in range(0, y.shape[1], step):
+        check()
+        parts.append(_solve_rows(a, y[:, i:i + step], p[:, i:i + step], noise[:, i:i + step]))
+    return tuple(np.concatenate(q, axis=1) for q in zip(*parts))
+
+
+def _solve_rows(a: np.ndarray, y: np.ndarray, p: np.ndarray, noise: np.ndarray):
     r = np.matmul(a[None] * p.T[:, None, :], a.conj().T)
     i = np.arange(a.shape[0])
     r[:, i, i] += noise.T
@@ -114,7 +130,7 @@ def _floor(y: np.ndarray) -> np.ndarray:
     return np.where(level > 0, 1e-9 * level, 1.0)
 
 
-def iaa(b: np.ndarray, g: np.ndarray, iterations: int) -> np.ndarray:
+def iaa(b: np.ndarray, g: np.ndarray, iterations: int, check: Check = never) -> np.ndarray:
     """Iterative adaptive approach with estimated noise, IAA-APES-R (Yardibi et al. 2010, Roberts et al. 2010)."""
     t, a = whitening(g)
     y = t @ b
@@ -122,13 +138,13 @@ def iaa(b: np.ndarray, g: np.ndarray, iterations: int) -> np.ndarray:
     floor = _floor(y)
     noise = np.broadcast_to(1e-2 * power(y).mean(0) + floor, y.shape)
     for _ in range(iterations):
-        num, den, ry, diag = _solve_model(a, y, power(s), noise)
+        num, den, ry, diag = _solve_model(a, y, power(s), noise, check)
         s = num / den
         noise = np.broadcast_to(np.mean(power(ry / diag), axis=0) + floor, y.shape)
     return s
 
 
-def sbl(b: np.ndarray, g: np.ndarray, iterations: int, noise_db: float) -> np.ndarray:
+def sbl(b: np.ndarray, g: np.ndarray, iterations: int, noise_db: float, check: Check = never) -> np.ndarray:
     """Sparse Bayesian learning with a fixed noise power (Tipping 2001; fixed-point rule of Gerstoft et al. 2016)."""
     t, a = whitening(g)
     y = t @ b
@@ -136,13 +152,13 @@ def sbl(b: np.ndarray, g: np.ndarray, iterations: int, noise_db: float) -> np.nd
     noise = np.broadcast_to(10 ** (noise_db / 10) * level + _floor(y), y.shape)
     gamma = power(b)
     for _ in range(iterations):
-        num, den, _, _ = _solve_model(a, y, gamma, noise)
+        num, den, _, _ = _solve_model(a, y, gamma, noise, check)
         gamma = gamma * power(num) / den
-    num, _, _, _ = _solve_model(a, y, gamma, noise)
+    num, _, _, _ = _solve_model(a, y, gamma, noise, check)
     return gamma * num                                                          # posterior mean
 
 
-def l1(b: np.ndarray, g: np.ndarray, weight: float, iterations: int) -> np.ndarray:
+def l1(b: np.ndarray, g: np.ndarray, weight: float, iterations: int, check: Check = never) -> np.ndarray:
     """min 1/2 |T b - A s|^2 + lambda |s|_1 by FISTA (Beck and Teboulle 2009), lambda = weight * max |b| per row.
 
     With whitened data the gradient is G s - b, so no factorization is needed.
@@ -152,6 +168,7 @@ def l1(b: np.ndarray, g: np.ndarray, weight: float, iterations: int) -> np.ndarr
     s = np.zeros(b.shape, complex)
     z, t = s, 1.0
     for _ in range(iterations):
+        check()
         v = z - (g @ z - b) / top
         a = np.abs(v)
         new = v * np.where(a > lam, 1 - lam / np.maximum(a, _TINY), 0.0)
@@ -161,7 +178,7 @@ def l1(b: np.ndarray, g: np.ndarray, weight: float, iterations: int) -> np.ndarr
     return s
 
 
-def omp(b: np.ndarray, g: np.ndarray, sources: int) -> np.ndarray:
+def omp(b: np.ndarray, g: np.ndarray, sources: int, check: Check = never) -> np.ndarray:
     """Orthogonal matching pursuit (Pati et al. 1993)."""
     beams, rows = b.shape
     n = min(sources, beams)
@@ -170,6 +187,7 @@ def omp(b: np.ndarray, g: np.ndarray, sources: int) -> np.ndarray:
     left, taken = b.astype(complex), np.zeros(b.shape, bool)
     amp = np.zeros((rows, 0), complex)
     for _ in range(n):
+        check()
         k = np.argmax(np.where(taken, -1.0, power(left)), axis=0)
         taken[k, at] = True
         picked = np.concatenate([picked, k[:, None]], axis=1)

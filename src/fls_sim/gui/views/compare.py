@@ -15,7 +15,7 @@ from .. import theme
 from ..display import strength_offset
 from ..i18n import tr
 from ..panels.form import ModelForm, Path
-from ..state import AppState
+from ..state import AppState, Results
 from ..tasks import Compared
 from .common import caption, plot
 from .imaging import BearingAxis
@@ -79,6 +79,7 @@ class CompareView(QtWidgets.QWidget):
         super().__init__(parent)
         self.state = state
         self.items: dict[str, Compared] = {}
+        self.source: Results | None = None     # the newest ping, from the last run or from the images themselves
         self.current = "das"
         self.colors: dict[str, str] = {}       # an algorithm keeps its color while it is shown
         self.only: str | None = None           # algorithm enlarged by a double click
@@ -102,7 +103,7 @@ class CompareView(QtWidgets.QWidget):
         col.addWidget(split)
         self.imageReady.connect(self.add)
         state.configChanged.connect(self._config_changed)
-        state.resultsChanged.connect(lambda *_: self._mark())
+        state.resultsChanged.connect(self._results_changed)
         self._config_changed(state.cfg)
         self.tree.setCurrentItem(self.nodes["das"])
         self.draw()
@@ -323,6 +324,11 @@ class CompareView(QtWidgets.QWidget):
         self.form.load(cfg.model_dump(), ())
         self._mark()
 
+    @Slot(object)
+    def _results_changed(self, results: Results | None) -> None:
+        self.source = results
+        self._mark()
+
     def up_to_date(self, key: str, cfg: SimConfig, ping: PingResult | None) -> bool:
         item = self.items.get(key)
         return item is not None and item.ping is ping and settings_key(item.cfg, key) == settings_key(cfg, key)
@@ -333,7 +339,7 @@ class CompareView(QtWidgets.QWidget):
 
     def _mark(self) -> None:
         """Show times next to finished algorithms, and which images are from earlier settings."""
-        ping = self.state.results.ping if self.state.results else None
+        ping = self.source.ping if self.source else None
         blocked = self.tree.blockSignals(True)
         for k, n in self.nodes.items():
             item = self.items.get(k)
@@ -349,6 +355,8 @@ class CompareView(QtWidgets.QWidget):
         if any(q.ping is not item.ping for q in self.items.values()):
             self.items = {}
         self.items[item.image.method] = item
+        if self.source is None or self.source.ping is not item.ping:
+            self.source = Results(item.cfg, item.ping)
         self._mark()
         self._redraw.start()
 
@@ -378,7 +386,7 @@ class CompareView(QtWidgets.QWidget):
         self._fill_table()
         ratio = self.items[keys[0]].beams_per_cell if keys else 9.0
         fine = {"Adaptive and subspace", "Sparse reconstruction"}
-        need = ratio < 4 and any(ALGORITHMS[k].family in fine for k in keys)
+        need = bool(ratio < 4) and any(ALGORITHMS[k].family in fine for k in keys)
         self.hint.setVisible(need)
         if need:
             beams = math.ceil(self.items[keys[0]].image.sin_bearing.size * 5 / ratio)
@@ -415,7 +423,8 @@ class CompareView(QtWidgets.QWidget):
                 b = np.radians([t.image_cone_deg for t in truth])
                 p.addItem(pg.ScatterPlotItem(r * np.sin(b), r * np.cos(b), size=13, brush=None, pen=pg.mkPen("#e5484d", width=1.4)))
             self._plots[k] = (p, image)
-            p.vb.sigRangeChangedManually.connect(lambda *_, p=p: self._keep_zoom(p))
+            # By key: a connection that holds the plot itself would keep it and its image alive after the next draw.
+            p.vb.sigRangeChangedManually.connect(lambda *_, k=k: self._keep_zoom(k))
             p.disableAutoRange()
         self._relevel()
         self._frame_current()
@@ -427,11 +436,11 @@ class CompareView(QtWidgets.QWidget):
         extra = 50 if n <= 6 else 26                           # title and axis
         return max(range(1, n + 1), key=lambda k: min(w / k / 1.8, h / -(-n // k) - extra))
 
-    def _keep_zoom(self, p: pg.PlotItem) -> None:
+    def _keep_zoom(self, key: str) -> None:
         """All images follow the one that the user moves or zooms."""
-        self._zoom = tuple(tuple(q) for q in p.viewRange())
-        for q, _ in self._plots.values():
-            if q is not p:
+        self._zoom = tuple(tuple(q) for q in self._plots[key][0].viewRange())
+        for k, (q, _) in self._plots.items():
+            if k != key:
                 q.setRange(xRange=self._zoom[0], yRange=self._zoom[1], padding=0)
 
     @Slot()

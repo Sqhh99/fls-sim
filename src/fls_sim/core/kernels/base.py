@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Callable, Protocol
 
 import numpy as np
 
 from ..config.models import ElementPatternConfig
 from ..geometry.paths import leg_time
+from ..progress import Check, never
 from ..waveform import Pulse
 
 ALL_VISIBLE = 0xFF
@@ -65,6 +66,7 @@ class PingPlan:
     single_precision: bool = False
     device: str = "cuda"
     eta_bounds: tuple[float, float] = (1.0, 1.0)
+    check: Check = never               # called inside long loops, raises to cancel
     alpha0: float = field(init=False, default=0.0)
 
     def __post_init__(self):
@@ -103,6 +105,9 @@ class Outgoing:
     eta_tx: np.ndarray    # (K,) outgoing part of the Doppler factor
     visible: np.ndarray   # (K,) uint8
 
+    def part(self, at: slice) -> Outgoing:
+        return Outgoing(*(getattr(self, f.name)[at] for f in fields(self)))
+
 
 def outgoing_leg(plan: PingPlan, batch: ScattererBatch) -> Outgoing | None:
     """Solve the outgoing leg and drop scatterers that cannot contribute."""
@@ -139,3 +144,5 @@ class EchoKernel(Protocol):
     def begin(self, plan: PingPlan) -> None: ...
     def add(self, batch: ScattererBatch) -> None: ...
     def finish(self) -> ElementSpectrum: ...
+    def add_to(self, total: np.ndarray) -> None:
+        """Like ``finish``, but adds the echoes to the full one-sided DFT (M, n_syn//2 + 1)."""

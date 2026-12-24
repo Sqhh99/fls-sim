@@ -17,7 +17,7 @@ from scipy.io import loadmat, savemat
 
 from ..config.io import anchored, config_to_text
 from ..config.models import OutputConfig, SimConfig
-from ..progress import CancelToken
+from ..progress import CancelToken, Check, never
 from ..results import GroundTruth, PingResult, RunStats, TargetTruth
 from ..verify.report import _clean
 
@@ -46,10 +46,11 @@ def _iq_int32(iq: np.ndarray) -> tuple[np.ndarray, float]:
     return pairs, lsb
 
 
-def _write_bin(path: Path, data: np.ndarray, endian: str, header: dict) -> list[Path]:
+def _write_bin(path: Path, data: np.ndarray, endian: str, header: dict, check: Check = never) -> list[Path]:
     dtype = data.dtype.newbyteorder("<" if endian == "little" else ">")
     with open(path, "wb") as fh:
         for row in data:
+            check()
             fh.write(row.astype(dtype, copy=False).tobytes())
     head = {"format_version": FORMAT_VERSION, "file": path.name, "dtype": data.dtype.name, "endian": endian,
             "shape": list(data.shape), "order": "C (all samples of channel 0, then channel 1, ...)", **header}
@@ -61,7 +62,7 @@ def _write_bin(path: Path, data: np.ndarray, endian: str, header: dict) -> list[
 def export(ping: PingResult, cfg: SimConfig, opts: OutputConfig | None = None, *, folder: str | Path | None = None,
            cancel: CancelToken | None = None) -> list[Path]:
     """Write the configured files and return their paths."""
-    opts = opts or cfg.output
+    opts, check = opts or cfg.output, cancel.raise_if_cancelled if cancel else never
     dest = Path(folder or opts.folder)
     if not (opts.passband or opts.iq):
         raise ExportError("select passband, IQ or both")
@@ -74,11 +75,9 @@ def export(ping: PingResult, cfg: SimConfig, opts: OutputConfig | None = None, *
         raise ExportError(f"cannot write to {dest}: {exc}") from exc
     try:
         for fmt in opts.formats:
-            if cancel:
-                cancel.raise_if_cancelled()
-            (_export_mat if fmt == "mat" else _export_bin)(ping, cfg, opts, tmp)
-        if cancel:
-            cancel.raise_if_cancelled()
+            check()
+            (_export_mat if fmt == "mat" else _export_bin)(ping, cfg, opts, tmp, check)
+        check()
         (tmp / "ground_truth.json").write_text(json.dumps(ground_truth_dict(ping.truth, cfg), indent=2),
                                                encoding="utf-8")
         (tmp / "config.yaml").write_text(config_to_text(anchored(cfg)), encoding="utf-8")
@@ -98,14 +97,14 @@ def _common(ping: PingResult) -> dict:
     return {"fs_hz": ping.fs, "t0_s": ping.t0, "volts_per_lsb": ping.volts_per_lsb}
 
 
-def _export_bin(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path) -> None:
+def _export_bin(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path, check: Check) -> None:
     if opts.passband:
         if opts.dtype == "int32":
             data, unit, scale = ping.adc, "ADC code", ping.volts_per_lsb
         else:
             data, unit, scale = (ping.adc * np.float64(ping.volts_per_lsb)).astype(np.float32), "V", 1.0
         _write_bin(out / "ping.bin", data, opts.endian,
-                   {"signal": "real passband", "unit": unit, "volts_per_unit": scale, **_common(ping)})
+                   {"signal": "real passband", "unit": unit, "volts_per_unit": scale, **_common(ping)}, check)
         tvg = ping.tvg_db.astype(np.float32)[None]
         _write_bin(out / "ping_tvg.bin", tvg, opts.endian, {"signal": "TVG curve", "unit": "dB", **_common(ping)})
     if opts.iq and ping.iq is not None:
@@ -116,10 +115,10 @@ def _export_bin(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path)
         _write_bin(out / "ping_iq.bin", data, opts.endian,
                    {"signal": "complex baseband", "layout": "I and Q interleaved", "unit": "V" if scale == 1.0 else
                     "scaled integer", "volts_per_unit": scale, "fs_iq_hz": ping.fs_iq,
-                    "center_frequency_hz": cfg.waveform.center_frequency_hz, "t0_s": ping.t0})
+                    "center_frequency_hz": cfg.waveform.center_frequency_hz, "t0_s": ping.t0}, check)
 
 
-def _export_mat(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path) -> None:
+def _export_mat(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path, check: Check) -> None:
     from ..engine import prepare
 
     data: dict = {"format_version": FORMAT_VERSION, "fs_hz": ping.fs, "fs_iq_hz": ping.fs_iq, "t0_s": ping.t0,
@@ -127,6 +126,7 @@ def _export_mat(ping: PingResult, cfg: SimConfig, opts: OutputConfig, out: Path)
                   "center_frequency_hz": cfg.waveform.center_frequency_hz,
                   "element_positions_m": prepare(cfg).array.positions_a, "config_yaml": config_to_text(anchored(cfg)),
                   "ground_truth_json": json.dumps(ground_truth_dict(ping.truth, cfg))}
+    check()
     if opts.passband:
         if opts.dtype == "int32":
             data["adc_code"] = ping.adc

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Callable
 
 import numpy as np
 
 from ..processing.beamformer import beamform
 from ..processing.matched_filter import Compressed
+from ..progress import Check, never
 from ..results import TargetTruth
 from .theory import array_weights, bearing_pslr_db, image_delays, peak_to_sidelobe_db, range_pslr_db
 
@@ -89,7 +89,7 @@ def find_peak(im: LocalImager, r0: float, u0: float, dr: float, du: float) -> tu
 
 
 def measure_target(setup, comp: Compressed, truth: TargetTruth, *, sidelobes: bool = True,
-                   check: Callable[[], None] = lambda: None) -> TargetMeasurement:
+                   check: Check = never) -> TargetMeasurement:
     """Compare the image of one target with its ground truth. ``check`` may raise to cancel."""
     dr, du = setup.range_cell_m, setup.sine_cell
     r_exp = truth.image_range_m + truth.doppler_range_shift_m
@@ -121,7 +121,8 @@ def measure_target(setup, comp: Compressed, truth: TargetTruth, *, sidelobes: bo
         bearing_pslr_theory_db=out["bt"])
 
 
-def background_power(setup, comp: Compressed, truth: TargetTruth, *, ranges: int = 40, beams: int = 25) -> float:
+def background_power(setup, comp: Compressed, truth: TargetTruth, *, ranges: int = 40, beams: int = 25,
+                     check: Check = never) -> float:
     """Mean |image|^2 around the target but outside its response, uPa^2 (peak).
 
     Cells lie at least one pulse length away in range, where the compressed echo is exactly
@@ -144,6 +145,7 @@ def background_power(setup, comp: Compressed, truth: TargetTruth, *, ranges: int
     parts = [q for q in (r[r > r0], r[r < r0]) if q.size]
     cells = []
     for q in parts:
+        check()
         im = LocalImager(setup, comp, float(q.mean()), float(np.ptp(q)) / 2 + 0.1 * dr, (float(u.min()), float(u.max())))
         cells.append(np.abs(im.image(q, u)) ** 2)
     g = np.concatenate(cells)

@@ -18,6 +18,7 @@ class Algorithm:
     quantity: str = PRESSURE           # what the image shows; only pressure can be read as a level
     needs_ula: bool = False
     shaded: bool = False               # built on the delay-and-sum beam, so imaging.array_shading applies
+    needs_samples: bool = True         # works on delayed samples; False for methods on the spectrum alone
 
 
 _CONV, _COH, _NONLIN, _DECONV, _ADAPT, _SPARSE = (
@@ -32,10 +33,12 @@ _LIST = (
               ("shaded_window", "shaded_sll_db")),
     Algorithm("fft", "Far-field FFT", _CONV,
               "Forms all beams with one spatial FFT per frequency, assuming plane waves. Very fast, but defocused at "
-              "short range and only for evenly spaced elements.", ("fft_wideband", "fft_padding"), needs_ula=True, shaded=True),
+              "short range and only for evenly spaced elements.", ("fft_wideband", "fft_padding"), needs_ula=True, shaded=True,
+              needs_samples=False),
     Algorithm("subband", "Subband CBF", _CONV,
               "Steers every subband with its own phase and adds them coherently, with one focus per range zone. "
-              "Avoids beam squint in frequency-domain systems.", ("subband_count", "subband_zones"), shaded=True),
+              "Avoids beam squint in frequency-domain systems.", ("subband_count", "subband_zones"), shaded=True,
+              needs_samples=False),
     Algorithm("cf", "CF-DAS", _COH,
               "Multiplies the beam by the ratio of coherent to total energy across the elements. Strong sidelobe "
               "suppression, but weak targets and speckle also lose level.", ("cf_exponent",), shaded=True),

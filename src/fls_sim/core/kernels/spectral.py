@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 
 import numpy as np
 import scipy.fft as sfft
@@ -98,14 +99,14 @@ class SpectralKernel:
         self.plan = plan
         self.grid = _Grid(plan)
         g = self.grid
-        dtype = np.complex64 if plan.single_precision and self.backend == "numpy" else np.complex128
+        dtype = np.complex64 if plan.single_precision else np.complex128
         self.acc = np.zeros((plan.num_elements, g.ng, g.nodes.size), dtype)
         self.paths_done = 0
 
     @property
     def batch_size(self) -> int:
-        """Scatterers per batch that respect the memory cap."""
-        cap = self.plan.memory_cap_mb * 1e6
+        """Scatterers per batch that respect the memory cap, after the element spectra took their share."""
+        cap = max(0.0, self.plan.memory_cap_mb * 1e6 - self.acc.nbytes)
         if self.backend == "numba":
             return int(min(200_000, max(1000, cap // 400)))
         # Small enough for sub-second cancel; the second term is the cost of one element row.
@@ -118,9 +119,8 @@ class SpectralKernel:
         n = o.t_b.size
         step = self.batch_size
         for i in range(0, n, step):
-            part = o if n <= step else Outgoing(*(getattr(o, f)[i:i + step] for f in
-                                                  ("pos_b", "vel", "t_b", "amp", "eta_tx", "visible")))
-            self._deposit(part)
+            self.plan.check()
+            self._deposit(o.part(slice(i, i + step)))
         self.paths_done += n * self.plan.num_elements
 
     def _deposit(self, o: Outgoing) -> None:
@@ -143,6 +143,7 @@ class SpectralKernel:
         p, g = self.plan, self.grid
         sub, offs = p.subarray, np.arange(g.w)
         for m in range(p.num_elements):
+            p.check()
             tau, eta, gain = return_leg(p, o, m)
             tc = tau + 0.5 * p.pulse.duration / eta
             gain = gain * ((o.visible >> sub[m]) & 1) * (tc < p.duration)
@@ -169,12 +170,24 @@ class SpectralKernel:
         return lag / lag.sum(axis=1, keepdims=True)
 
     def finish(self) -> ElementSpectrum:
+        out = np.empty((self.plan.num_elements, self.grid.bins.size), complex)
+        for m, row in self._spectra():
+            out[m] = row
+        return ElementSpectrum(self.grid.k_ref - self.grid.half_bins, out)
+
+    def add_to(self, total: np.ndarray) -> None:
+        g = self.grid
+        for m, row in self._spectra():
+            total[m, g.k_ref - g.half_bins:g.k_ref + g.half_bins + 1] += row
+
+    def _spectra(self) -> Iterator[tuple[int, np.ndarray]]:
+        """The finished spectrum of one element after the other. Ends the accumulation."""
         p, g = self.plan, self.grid
-        acc, self.acc = self.acc, None
-        out = np.empty((p.num_elements, g.bins.size), complex)
+        acc, self.acc = self._collect(), None
         pick = g.bins % g.ng
         scale = p.fs / 2 / g.window_ft
         for m in range(p.num_elements):
+            p.check()
             row = acc[m].T.astype(complex)                       # (Q, Ng)
             total = np.zeros(g.bins.size, complex)
             for t in range(g.terms):
@@ -182,8 +195,10 @@ class SpectralKernel:
                     row *= g.v / t
                 spec = sfft.fft(row, axis=1)[:, pick]
                 total += g.u**t * np.einsum("qf,qf->f", spec, g.pulse_spectra)
-            out[m] = total * scale
-        return ElementSpectrum(g.k_ref - g.half_bins, out)
+            yield m, total * scale
+
+    def _collect(self) -> np.ndarray:
+        return self.acc
 
 
 class TorchSpectralKernel(SpectralKernel):
@@ -294,6 +309,5 @@ class TorchSpectralKernel(SpectralKernel):
                 idx = ((i0 + j).long() % g.ng + self._row).reshape(-1)
                 self.acc.index_add_(0, idx, src * ker.reshape(-1, 1))
 
-    def finish(self) -> ElementSpectrum:
-        self.acc = self.acc.reshape(self.plan.num_elements, self.grid.ng, -1).cpu().numpy()
-        return super().finish()
+    def _collect(self) -> np.ndarray:
+        return self.acc.reshape(self.plan.num_elements, self.grid.ng, -1).cpu().numpy()

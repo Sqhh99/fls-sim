@@ -78,13 +78,13 @@ def measure(ping: PingResult, cfg: SimConfig, *, source: str = "adc", sidelobes:
     """Measure every visible target of a ping. Reports values only; nothing passes or fails."""
     report = Reporter(progress, cancel, {"measure": 1.0})
     setup = prepare(cfg)
-    comp = compress(ping, cfg, source)
+    comp = compress(ping, cfg, source, report.check)
     out = []
     shown = [t for t in ping.truth.targets if t.in_record and not t.occluded]
     for i, t in enumerate(shown):
         report.update("measure", i / len(shown), f"measuring {t.id}")
         m = measure_target(setup, comp, t, sidelobes=sidelobes, check=report.check)
-        bg = background_power(setup, comp, t)
+        bg = background_power(setup, comp, t, check=report.check)
         snr = m.peak_db + 10 * np.log10(2) - 10 * np.log10(bg) if bg > 0 else float("inf")
         out.append(SceneMeasurement(m, float(snr), t.output_snr_db))
     report.update("measure", 1.0, "done")
@@ -120,7 +120,8 @@ def _place(cfg: SimConfig, bearing_deg: float, **target) -> SimConfig:
                                 "echo_model": "point", **target}])
 
 
-def _ping(setup: PingSetup, echoes: np.ndarray, noise_seed: int | None, truth: GroundTruth) -> PingResult:
+def _ping(setup: PingSetup, echoes: np.ndarray, noise_seed: int | None, truth: GroundTruth, report: Reporter) -> PingResult:
+    report.check()
     adc, lsb, clipped, tvg = receive(setup, echoes, noise_seed)
     return PingResult(adc, lsb, None, 0.0, setup.plan.fs, setup.cfg.receiver.iq_sample_rate_hz, tvg, truth,
                       RunStats(setup.backend, 0, 0, 0, clipped, 0))
@@ -150,7 +151,7 @@ def verify(cfg: SimConfig, *, trials: int = 50, physics: bool = True, scale: boo
     if physics:
         for i, fn in enumerate(PHYSICS):
             report.update("physics", i / len(PHYSICS), fn.__name__.strip("_").replace("_", " "))
-            fn(cfg, out)
+            fn(cfg, out, report)
     if scale:
         _scale(cfg, out, report)
     out.info["elapsed_s"] = round(report.elapsed, 1)
@@ -165,7 +166,7 @@ def _golden(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
         report.update("golden", i / len(GOLDEN_BEARINGS), f"golden target at {bearing:g} deg")
         case = _place(_quiet(cfg), bearing)
         setup = prepare(case)
-        ping = simulate(case, setup=setup)
+        ping = simulate(case, setup=setup, cancel=report.cancel)
         truth = ping.truth.targets[0]
         tag = f"at {bearing:g} deg"
         if i == 0:
@@ -175,7 +176,7 @@ def _golden(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
             level = 10 * np.log10(np.sum(np.abs(y[mid]) ** 2) / np.sum(np.abs(ref) ** 2) / 2)
             out.checks.append(Check("golden", "Echo level at one element", float(level), truth.echo_level_db, 0.1,
                                     "dB re 1 uPa"))
-        m = measure_target(setup, compress(ping, case), truth)
+        m = measure_target(setup, compress(ping, case, check=report.check), truth, check=report.check)
         bw = np.degrees(0.886 * setup.sine_cell / np.cos(np.radians(truth.image_cone_deg)))
         out.checks += [
             Check("golden", f"Range error {tag}", 1e3 * m.range_error_m, 0.0, 250 * setup.range_cell_m, "mm"),
@@ -194,10 +195,10 @@ def _snr(cfg: SimConfig, out: VerificationReport, report: Reporter, trials: int)
     peak, noise = [], []
     for i in range(trials):
         report.update("snr", i / trials, f"noise draw {i + 1} of {trials}")
-        comp = compress(_ping(setup, echoes, cfg.seed + 1000 + i, truth), case)
+        comp = compress(_ping(setup, echoes, cfg.seed + 1000 + i, truth, report), case)
         t = truth.targets[0]
-        peak.append(10 ** (measure_target(setup, comp, t, sidelobes=False).peak_db / 10) * 2)
-        noise.append(background_power(setup, comp, t))
+        peak.append(10 ** (measure_target(setup, comp, t, sidelobes=False, check=report.check).peak_db / 10) * 2)
+        noise.append(background_power(setup, comp, t, check=report.check))
     each = 10 * np.log10(np.array(peak) / np.array(noise))
     mean = float(10 * np.log10(np.mean(peak) / np.mean(noise)))
     out.checks.append(Check("golden", "Output SNR", mean, truth.targets[0].output_snr_db, 0.5, "dB",
@@ -207,7 +208,7 @@ def _snr(cfg: SimConfig, out: VerificationReport, report: Reporter, trials: int)
 
 # --------------------------------------------------------------------------- physics checks
 
-def _kernel_agreement(cfg: SimConfig, out: VerificationReport) -> None:
+def _kernel_agreement(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Same random scatterers through both kernels, platform moving at 2 m/s."""
     case = _quiet(cfg, platform={"velocity_ned_mps": (2.0, 0.5, 0.0)}, waveform={"taper": 0.1})
     setup = prepare(case)
@@ -234,7 +235,7 @@ def _kernel_agreement(cfg: SimConfig, out: VerificationReport) -> None:
     out.checks.append(Check("physics", "Direct against spectral kernel", float(err), 0, 1e-3, "relative", "at_most"))
 
 
-def _moving_target(cfg: SimConfig, out: VerificationReport) -> None:
+def _moving_target(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Uncorrected range shift of a closing target against the ambiguity function."""
     if cfg.waveform.kind == "cw":
         return
@@ -243,7 +244,7 @@ def _moving_target(cfg: SimConfig, out: VerificationReport) -> None:
     look = setup.pose.rot_wa[:, 0]
     case = _place(base, 0.0, velocity_ned_mps=tuple(float(x) for x in -2.0 * look))
     setup = prepare(case)
-    ping = simulate(case, setup=setup)
+    ping = simulate(case, setup=setup, cancel=report.cancel)
     t = ping.truth.targets[0]
     m = measure_target(setup, compress(ping, case), t, sidelobes=False)
     out.checks.append(Check("physics", "Doppler range shift at 2 m/s closing", 1e3 * m.range_error_raw_m,
@@ -282,20 +283,20 @@ def _psf_power(setup: PingSetup) -> tuple[np.ndarray, np.ndarray, np.ndarray, np
     return dr, hr, du, hu
 
 
-def _seafloor_statistics(cfg: SimConfig, out: VerificationReport) -> None:
+def _seafloor_statistics(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Speckle and mean level of the beamformed seafloor."""
     if cfg.waveform.kind == "cw" or cfg.array.kind != "ula":
         return
     for label, rev in (("Rayleigh", {"statistics": "rayleigh"}), ("K, shape 2", {"statistics": "k", "k_shape": 2.0})):
         case = _floor_case(cfg, **rev)
         setup = prepare(case)
-        ping = simulate(case, setup=setup)
+        ping = simulate(case, setup=setup, cancel=report.cancel)
         comp = compress(ping, case)
         r, u = _floor_cells(setup)
         z, rate = comp.full()
         img = beamform(z, rate, 0.0, setup.array.positions_a, setup.tx_a, array_weights(case.imaging,
                        setup.array.positions_a), r, u, setup.medium.c, comp.f_ref, comp.half_pulse,
-                       backend=setup.backend)
+                       backend=setup.backend, check=report.check)
         floor, plan = setup.seafloor, setup.plan
         # Cone angle to azimuth on the seafloor.
         cosg = np.sqrt(1 - (floor.altitude / r[:, None]) ** 2)
@@ -316,6 +317,7 @@ def _seafloor_statistics(cfg: SimConfig, out: VerificationReport) -> None:
             cfg_r = case.reverberation
             mean = np.zeros_like(x)
             for w1, d1 in zip(hr[::2], dr[::2]):
+                report.check()
                 ir = np.clip(((r + d1 - floor.r0) / cfg_r.k_patch_range_m).astype(int), 0, floor._texture.shape[0] - 1)
                 row = np.zeros_like(x)
                 for w2, d2 in zip(hu[::4], du[::4]):
@@ -328,10 +330,10 @@ def _seafloor_statistics(cfg: SimConfig, out: VerificationReport) -> None:
         out.checks.append(Check("physics", f"Speckle second moment, {label}", float(got), float(want),
                                 0.05 * float(want), "", note=f"{x.size:,} cells"))
         if floor._texture is None:
-            _reverb_coherence(setup, ping, out)
+            _reverb_coherence(setup, ping, out, report)
 
 
-def _reverb_coherence(setup: PingSetup, ping: PingResult, out: VerificationReport) -> None:
+def _reverb_coherence(setup: PingSetup, ping: PingResult, out: VerificationReport, report: Reporter) -> None:
     """Coherence between elements against the value implied by the scatterer geometry."""
     y, offs, f_ref = pressure_spectrum(ping, setup.cfg)
     k = np.rint(offs / (offs[1] - offs[0])).astype(int)
@@ -365,6 +367,7 @@ def _reverb_coherence(setup: PingSetup, ping: PingResult, out: VerificationRepor
         some = i[:: max(1, i.size // 12)]
         want = 0
         for j in some:
+            report.check()
             tau = (np.linalg.norm(pos - plan.rx_w[j], axis=1) - np.linalg.norm(pos - plan.rx_w[j + lag], axis=1)) / c
             want += np.sum(q * np.exp(-2j * np.pi * f * tau)) / q.sum() / some.size
         if abs(got - want) >= worst:
@@ -373,7 +376,7 @@ def _reverb_coherence(setup: PingSetup, ping: PingResult, out: VerificationRepor
                             f"at a spacing of {at} elements"))
 
 
-def _shadow(cfg: SimConfig, out: VerificationReport) -> None:
+def _shadow(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Image power in the shadow core with and without the target body."""
     if cfg.waveform.kind == "cw":
         return
@@ -389,7 +392,7 @@ def _shadow(cfg: SimConfig, out: VerificationReport) -> None:
     levels = []
     for case in (base, with_box):
         s = prepare(case)
-        ping = simulate(case, setup=s)
+        ping = simulate(case, setup=s, cancel=report.cancel)
         comp = compress(ping, case)
         z, rate = comp.full()
         r, u = np.arange(37.0, 41.5, s.range_cell_m), np.linspace(-0.05, 0.05, 9)
@@ -399,12 +402,12 @@ def _shadow(cfg: SimConfig, out: VerificationReport) -> None:
             pts = s.seafloor.positions(np.repeat(r, u.size), sines.ravel())
             assert s.blockers[0].blocks(s.plan.tx_w, pts).all()
         img = beamform(z, rate, 0.0, s.array.positions_a, s.tx_a, array_weights(case.imaging, s.array.positions_a), r,
-                       u, s.medium.c, comp.f_ref, comp.half_pulse, backend=s.backend)
+                       u, s.medium.c, comp.f_ref, comp.half_pulse, backend=s.backend, check=report.check)
         levels.append(10 * np.log10(np.mean(np.abs(img) ** 2)))
     out.checks.append(Check("physics", "Shadow depth", float(levels[0] - levels[1]), 0, 20.0, "dB", "at_least"))
 
 
-def _noise_field(cfg: SimConfig, out: VerificationReport) -> None:
+def _noise_field(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Noise density and coherence measured through the receiver.
 
     The converter is off here: at low TVG the noise can sit below one LSB, which is a real effect
@@ -419,7 +422,7 @@ def _noise_field(cfg: SimConfig, out: VerificationReport) -> None:
     power, cross, count = 0.0, None, 0
     lags = [q for q in (1, 2, 3, 4, 6) if q < plan.num_elements]
     for i in range(4):
-        ping = _ping(setup, silent, cfg.seed + 500 + i, truth)
+        ping = _ping(setup, silent, cfg.seed + 500 + i, truth, report)
         y, offs, f_ref = pressure_spectrum(ping, case)
         keep = np.abs(offs) <= 5e3
         y = y[:, keep]
@@ -438,7 +441,7 @@ def _noise_field(cfg: SimConfig, out: VerificationReport) -> None:
     out.checks.append(Check("physics", "Noise coherence, largest deviation", float(dev.max()), 0, 0.05, "", "at_most"))
 
 
-def _adc(cfg: SimConfig, out: VerificationReport) -> None:
+def _adc(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Quantization SNR of a full-scale sine."""
     adc = cfg.receiver.adc.model_copy(update={"enabled": True})
     n = 200_000
@@ -448,7 +451,7 @@ def _adc(cfg: SimConfig, out: VerificationReport) -> None:
     out.checks.append(Check("physics", f"ADC SNR at {adc.bits} bits", float(snr), 6.02 * adc.bits + 1.76, 1.0, "dB"))
 
 
-def _model_targets(cfg: SimConfig, out: VerificationReport) -> None:
+def _model_targets(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     """Echo power of the built-in models at several aspects, and drawn against simulated shadows."""
     base = _floor_case(cfg)
     depth = base.environment.water_depth_m
@@ -463,6 +466,7 @@ def _model_targets(cfg: SimConfig, out: VerificationReport) -> None:
     error, wrong = 0.0, 0.0
     for shape in LIBRARY:
         for heading in (0.0, 50.0, 90.0, -135.0):
+            report.check()
             t = _edit(base, targets=[model(shape, heading, 6.0)]).targets[0]
             amp = target_scatterers(t, [], setup.plan.tx_w, setup.plan.c, np.random.default_rng(cfg.seed)).amp
             error = max(error, abs(10 * np.log10(np.sum(np.abs(amp) ** 2)) - t.target_strength_db))
@@ -471,6 +475,7 @@ def _model_targets(cfg: SimConfig, out: VerificationReport) -> None:
         loops = target_truth(s, 0).shadow_loops
         hidden = drawn = np.zeros(0, bool)
         for batch, _ in s.seafloor.batches(200_000):
+            report.check()
             inside = np.zeros(len(batch), bool)
             for q in loops:
                 inside ^= points_inside(batch.pos_w[:, 0], batch.pos_w[:, 1], q)
@@ -529,7 +534,7 @@ def _scale(cfg: SimConfig, out: VerificationReport, report: Reporter) -> None:
     report.update("scale", 0.05, f"full seafloor, {setup.seafloor.num_scatterers:,} scatterers")
     t = time.perf_counter()
     with PeakMemory() as mem:
-        simulate(full, setup=setup)
+        simulate(full, setup=setup, cancel=report.cancel)
     out.checks.append(Check("scale", "Memory for the full seafloor", mem.added_mb, 0, cap, "MB", "at_most",
                             f"{setup.seafloor.num_scatterers:,} scatterers in {time.perf_counter() - t:.0f} s"))
 

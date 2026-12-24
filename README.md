@@ -177,6 +177,7 @@ the element spectra do not fit, the CPU takes over and the log says so. A GPU wi
 ```bash
 pip install -e ".[fast,gui,dev,build]"
 pytest -m "not slow"
+python benchmarks/bench_memory.py --cancel      # peak memory of every stage, and how fast a cancel works
 pyinstaller packaging/fls-sim.spec --noconfirm  # the desktop program, in dist/
 ```
 

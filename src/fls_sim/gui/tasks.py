@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from ..core.api import (CancelToken, ImageMetrics, PingResult, ProgressEvent, SimConfig, SonarImage, VerificationReport,
                         beams_per_cell, export_matlab, form_image, form_images, golden_scene, measure, measure_image, prepare,
                         simulate, verify)
@@ -38,7 +40,10 @@ def closed_loop(cfg: SimConfig, ping: PingResult | None, *, progress: Progress, 
 
 @dataclass(frozen=True)
 class Compared:
-    """Image of one algorithm with everything the comparison shows."""
+    """Image of one algorithm with everything the comparison shows.
+
+    Up to 28 of these stay in memory, so ``image`` holds magnitudes instead of complex values, and ``display`` is compact.
+    """
 
     cfg: SimConfig
     ping: PingResult
@@ -58,10 +63,15 @@ def compare(cfg: SimConfig, ping: PingResult | None, methods: list[str], deliver
     setup = prepare(cfg)
 
     def on_image(image: SonarImage) -> None:
-        deliver(Compared(cfg, ping, image, prepare_display(image, 900), tuple(measure_image(image, ping.truth, cfg, setup)),
-                         beams_per_cell(image, setup)))
+        image = replace(image, data=np.abs(image.data))
+        display = prepare_display(image, 900, compact=True)
+        cancel.raise_if_cancelled()
+        metrics = tuple(measure_image(image, ping.truth, cfg, setup))
+        cancel.raise_if_cancelled()
+        deliver(Compared(cfg, ping, image, display, metrics, beams_per_cell(image, setup)))
 
-    form_images(ping, cfg, methods, progress=_part(progress, start, 1.0), cancel=cancel, setup=setup, on_image=on_image)
+    form_images(ping, cfg, methods, progress=_part(progress, start, 1.0), cancel=cancel, setup=setup, on_image=on_image,
+                keep=False)
     return Results(cfg, ping)
 
 

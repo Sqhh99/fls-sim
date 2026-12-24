@@ -27,9 +27,11 @@ def merge_rows(level: np.ndarray, k: int) -> np.ndarray:
     return np.maximum.reduceat(level, np.arange(0, level.shape[0], k), axis=0) if k > 1 else level
 
 
-def prepare_display(image: SonarImage, width: int = GRID_WIDTH) -> Display:
+def prepare_display(image: SonarImage, width: int = GRID_WIDTH, *, compact: bool = False) -> Display:
+    """``compact`` keeps one level, fine enough for the 3D scene. It takes a tenth of the memory of all levels."""
     level = image.level_db().astype(np.float32)
-    levels = {k: merge_rows(level, k) for k in (1, 2, 4, 8, 16) if k == 1 or level.shape[0] // k >= 200}
+    factors = [k for k in (1, 2, 4, 8, 16) if k == 1 or level.shape[0] // k >= (700 if compact else 200)]
+    levels = {k: merge_rows(level, k) for k in (factors[-1:] if compact else factors)}
     r, u = image.range_m, image.sin_bearing
     pixel = r[-1] * (u[-1] - u[0]) / width
     k = max(1, int(pixel / (r[1] - r[0])))

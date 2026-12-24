@@ -10,9 +10,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..progress import Check, never
 from .channels import moving_mean, power
 
-BLOCK = 1024            # image points per matrix batch
+# Largest batch of covariance matrices of one thread. The working copies take about four times as much. Smaller batches
+# save little more memory and are slower, because the threads then wait for the interpreter.
+_MATRIX_BYTES = 12e6
 _NULL_FLOOR = 1e-6      # limits the MUSIC peak to 60 dB
 
 
@@ -52,7 +55,11 @@ def smoothed_covariance(x: np.ndarray, length: int, forward_backward: bool = Tru
         if k:
             r[:, k * length::length + 1] = d.conj() / n
     r = r.reshape(p, length, length)
-    return 0.5 * (r + r[:, ::-1, ::-1].conj()) if forward_backward else r
+    if forward_backward:
+        other = r[:, ::-1, ::-1].conj()
+        r += other
+        r *= 0.5
+    return r
 
 
 def subarray_mean(x: np.ndarray, length: int) -> np.ndarray:
@@ -157,21 +164,24 @@ def esprit(g: np.ndarray, r: np.ndarray, sources: int) -> tuple[np.ndarray, np.n
     return step, amp
 
 
-def beam(x: np.ndarray, method: str, cfg, cell_phase: float) -> np.ndarray:
+def beam(x: np.ndarray, method: str, cfg, cell_phase: float, check: Check = never) -> np.ndarray:
     """One beam (points,) with the settings of a :class:`BeamformerConfig`.
 
     ``cell_phase`` is the phase step per element between two neighboring beams; ESPRIT keeps echoes inside half of it.
+    ``check`` is called for every batch of points and raises to cancel.
     """
     grouped = -(-x.shape[1] // cfg.adaptive_channels)
     x = group_channels(x, cfg.adaptive_channels)
     length = subarray_length(x.shape[1], cfg.subarray_fraction)
     half, fb = cfg.range_average, cfg.forward_backward
     out = np.empty(x.shape[0], complex)
-    for i in range(0, x.shape[0], BLOCK):
-        lo, hi = max(0, i - half), min(x.shape[0], i + BLOCK + half)
+    block = int(np.clip(_MATRIX_BYTES / (16 * length * length), 16, 1024))
+    for i in range(0, x.shape[0], block):
+        check()
+        lo, hi = max(0, i - half), min(x.shape[0], i + block + half)
         part = x[lo:hi].astype(complex)
-        keep = slice(i - lo, min(i + BLOCK, x.shape[0]) - lo)
-        r = moving_mean(smoothed_covariance(part, length, fb), half)[keep]
+        keep = slice(i - lo, min(i + block, x.shape[0]) - lo)
+        r = moving_mean(smoothed_covariance(part, length, fb), half)[keep]        # by far the largest array here
         means = subarray_mean(part, length)
         g = means[keep]
         if method == "mvdr":
@@ -190,5 +200,5 @@ def beam(x: np.ndarray, method: str, cfg, cell_phase: float) -> np.ndarray:
             y = np.sum(np.where(inside, amp, 0), axis=1)
         else:
             raise ValueError(f"unknown method {method!r}")
-        out[i:i + BLOCK] = y
+        out[i:i + block] = y
     return out

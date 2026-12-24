@@ -8,6 +8,7 @@ from conftest import merged
 from fls_sim.core.engine import prepare
 from fls_sim.core.kernels import ScattererBatch, make_kernel
 from fls_sim.core.kernels.backend import _has
+from fls_sim.core.progress import CancelToken, SimulationCancelled
 
 BACKENDS = ["numpy"] + (["numba"] if _has("numba") else []) + (["torch"] if _has("torch") else [])
 
@@ -127,3 +128,57 @@ with ThreadPoolExecutor(3) as pool:
     env = {**os.environ, "NUMBA_THREADING_LAYER": "workqueue"}
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=300)
     assert out.returncode == 0, out.stderr
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_single_precision_halves_the_grid_and_keeps_the_echoes(small, rng, backend):
+    plan, batch = scene(small, rng)
+    k = make_kernel("spectral", backend, "cpu")
+    k.begin(replace(plan, single_precision=True))
+    assert str(k.acc.dtype).endswith("complex64")
+    k.add(batch)
+    a, b = run("spectral", backend, plan, batch), k.finish()
+    assert np.abs(a.data - b.data).max() < 1e-5 * np.abs(a.data).max()
+
+
+@pytest.mark.parametrize("backend", [b for b in BACKENDS if b != "torch"])
+def test_batches_leave_room_for_the_grid(small, rng, backend):
+    plan, _ = scene(small, rng)
+    sizes = []
+    for cap in (4096, 64):
+        k = make_kernel("spectral", backend, "cpu")
+        k.begin(replace(plan, memory_cap_mb=cap))
+        sizes.append(k.batch_size)
+        assert sizes[-1] == 1000 or k.acc.nbytes + 400 * sizes[-1] <= 1e6 * cap
+    assert sizes[1] <= sizes[0]
+
+
+@pytest.mark.parametrize("method", ["direct", "spectral"])
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_echoes_are_added_in_place(small, rng, backend, method):
+    plan, batch = scene(small, rng)
+    want = run(method, backend, plan, batch)
+    total = np.ones((plan.num_elements, plan.n_syn // 2 + 1), complex)
+    k = make_kernel(method, backend, "cpu")
+    k.begin(plan)
+    k.add(batch)
+    k.add_to(total)
+    total -= 1
+    at = slice(want.first_bin, want.first_bin + want.data.shape[1])
+    np.testing.assert_allclose(total[:, at], want.data, atol=1e-9 * max(1.0, np.abs(want.data).max()))
+    assert np.abs(np.delete(total, np.r_[at], axis=1)).max(initial=0.0) == 0
+
+
+@pytest.mark.parametrize("method", ["direct", "spectral"])
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_kernels_can_be_cancelled(small, rng, backend, method):
+    plan, batch = scene(small, rng)
+    token = CancelToken()
+    k = make_kernel(method, backend, "cpu")
+    k.begin(replace(plan, check=token.raise_if_cancelled))
+    k.add(batch)
+    token.cancel()
+    with pytest.raises(SimulationCancelled):
+        k.add(batch)
+    with pytest.raises(SimulationCancelled):
+        k.finish()

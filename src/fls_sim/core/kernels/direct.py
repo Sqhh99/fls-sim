@@ -37,6 +37,10 @@ def absorption_slopes(plan: PingPlan) -> tuple[float, float]:
     return float(sol[0] / half), float(sol[1] / half**2)
 
 
+_BATCH = 2000        # scatterers between two checks for a cancel
+_ROWS = 16           # elements per transform
+
+
 class DirectKernel:
     def __init__(self, use_numba: bool):
         self.use_numba = use_numba
@@ -44,14 +48,17 @@ class DirectKernel:
 
     def begin(self, plan: PingPlan) -> None:
         self.plan = plan
-        self.out = np.zeros((plan.num_elements, plan.n_syn))
+        # Two more columns than samples, so that the spectrum fits into the same memory.
+        self.out = np.zeros((plan.num_elements, plan.n_syn + 2))
         self.slopes = absorption_slopes(plan)
 
     def add(self, batch: ScattererBatch) -> None:
         o = outgoing_leg(self.plan, batch)
         if o is None:
             return
-        (self._add_numba if self.use_numba else self._add_numpy)(o)
+        for i in range(0, o.t_b.size, _BATCH):
+            self.plan.check()
+            (self._add_numba if self.use_numba else self._add_numpy)(o.part(slice(i, i + _BATCH)))
 
     def _add_numba(self, o: Outgoing) -> None:
         from .numba_ops import direct
@@ -67,6 +74,7 @@ class DirectKernel:
         p, pu = self.plan, self.plan.pulse
         sub, (d1, d2) = p.subarray, self.slopes
         for m in range(p.num_elements):
+            p.check()
             tau, eta, g = return_leg(p, o, m)
             g = g * ((o.visible >> sub[m]) & 1)
             for k in np.flatnonzero(g):
@@ -83,4 +91,11 @@ class DirectKernel:
 
     def finish(self) -> ElementSpectrum:
         out, self.out = self.out, None
-        return ElementSpectrum(0, sfft.rfft(out, axis=1, workers=-1, overwrite_x=True))
+        spec = out.view(complex)
+        for i in range(0, out.shape[0], _ROWS):
+            self.plan.check()
+            spec[i:i + _ROWS] = sfft.rfft(out[i:i + _ROWS, :self.plan.n_syn], axis=1, workers=-1)
+        return ElementSpectrum(0, spec)
+
+    def add_to(self, total: np.ndarray) -> None:
+        total += self.finish().data

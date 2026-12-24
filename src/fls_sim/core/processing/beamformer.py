@@ -14,6 +14,7 @@ import numpy as np
 
 from ..kernels.backend import available_backends
 from ..kernels.base import PARALLEL_LOOP
+from ..progress import Check, never
 from ..verify.theory import image_delays
 
 
@@ -58,7 +59,7 @@ def _numba_dsp():
 
 def beamform(z: np.ndarray, rate: float, t0: float, positions_a: np.ndarray, tx_a: np.ndarray, weights: np.ndarray,
              r: np.ndarray, u: np.ndarray, c: float, f_ref: float, half_pulse: float, *, backend: str | None = None,
-             tick: Callable[[float], None] | None = None) -> np.ndarray:
+             tick: Callable[[float], None] | None = None, check: Check = never) -> np.ndarray:
     """Image (len(r), len(u)) from compressed element samples ``z`` (M, N) at ``rate`` starting at ``t0``."""
     backend = backend or available_backends()[0]
     r, u = np.asarray(r, float), np.asarray(u, float)
@@ -66,8 +67,9 @@ def beamform(z: np.ndarray, rate: float, t0: float, positions_a: np.ndarray, tx_
     pos, tx = np.ascontiguousarray(positions_a, dtype=float), np.asarray(tx_a, float)
     chunk = 16
     if backend == "torch":
-        return _beamform_torch(z, rate, t0, pos, tx, weights, r, u, c, f_ref, half_pulse, out, tick)
+        return _beamform_torch(z, rate, t0, pos, tx, weights, r, u, c, f_ref, half_pulse, out, tick, check)
     for i in range(0, u.size, chunk):
+        check()
         ub = u[i:i + chunk]
         if backend == "numba":
             part = np.empty((r.size, ub.size), np.complex64)
@@ -76,6 +78,7 @@ def beamform(z: np.ndarray, rate: float, t0: float, positions_a: np.ndarray, tx_
             out[:, i:i + chunk] = part
         else:
             for j, uj in enumerate(ub):
+                check()
                 tau = image_delays(pos, tx, r, np.full(r.size, uj), c)
                 x = (tau - t0) * rate
                 n = np.floor(x).astype(np.int64)
@@ -90,7 +93,7 @@ def beamform(z: np.ndarray, rate: float, t0: float, positions_a: np.ndarray, tx_
     return out
 
 
-def _beamform_torch(z, rate, t0, pos, tx, weights, r, u, c, f_ref, half_pulse, out, tick):
+def _beamform_torch(z, rate, t0, pos, tx, weights, r, u, c, f_ref, half_pulse, out, tick, check):
     """Whole computation on the device, one beam at a time; delays and phases in float64."""
     import torch
 
@@ -103,6 +106,7 @@ def _beamform_torch(z, rate, t0, pos, tx, weights, r, u, c, f_ref, half_pulse, o
     n_max = z.shape[1] - 1
     with torch.no_grad():
         for j, uj in enumerate(u):
+            check()
             px, py = rr * math.sqrt(max(0.0, 1 - uj * uj)), rr * uj
             d1 = torch.sqrt((px - t[0]) ** 2 + (py - t[1]) ** 2 + t[2] ** 2)
             d2 = torch.sqrt((px - p[:, :1]) ** 2 + (py - p[:, 1:2]) ** 2 + p[:, 2:] ** 2)

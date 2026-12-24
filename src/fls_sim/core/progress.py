@@ -43,6 +43,11 @@ class ProgressEvent:
 
 
 ProgressFn = Callable[[ProgressEvent], None]
+Check = Callable[[], None]     # raises SimulationCancelled to stop the work around it; safe to call from any thread
+
+
+def never() -> None:
+    """The check of work that nobody can cancel."""
 
 
 class Reporter:
@@ -65,10 +70,16 @@ class Reporter:
         return self._proc.memory_info().rss / 1e6
 
     @property
+    def cancel(self) -> CancelToken | None:
+        """The token of this task, for the tasks it starts itself."""
+        return self._cancel
+
+    @property
     def elapsed(self) -> float:
         return time.perf_counter() - self.start
 
     def check(self) -> None:
+        """Stop here if the task was cancelled. Cheap, so long loops call it often."""
         if self._cancel is not None:
             self._cancel.raise_if_cancelled()
 

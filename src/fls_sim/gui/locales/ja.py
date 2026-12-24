@@ -25,7 +25,7 @@ TEXT = {
     "Kernels ready after {seconds:.1f} s.": "カーネルの準備が {seconds:.1f} s で完了しました。",
     "Unexpected error in the interface:": "画面処理で予期しないエラーが発生しました:",
     "{name} started.": "{name}を開始しました。", "{name}: starting": "{name}: 開始中", "{name} finished": "{name}が完了しました",
-    "{name} cancelled": "{name}をキャンセルしました", "{name} failed": "{name}に失敗しました",
+    "{name}: cancelling...": "{name}: キャンセル中...", "{name} cancelled": "{name}をキャンセルしました", "{name} failed": "{name}に失敗しました",
     "{name} cancelled after {took:.1f} s. Earlier results are unchanged.":
         "{name}を {took:.1f} s でキャンセルしました。以前の結果は変わりません。",
     "{name} failed: {message}": "{name}に失敗しました: {message}",
@@ -221,7 +221,7 @@ TEXT = {
     "Relative error target of the spectral kernel": "スペクトルカーネルの目標相対誤差",
     "first_order = 1 + 2v/c; exact = (c+v)/(c-v), both per scatterer and element":
         "一次近似 = 1 + 2v/c。厳密 = (c+v)/(c-v)。いずれも散乱体と素子ごとに計算",
-    "Accumulate in complex64 (saves GPU memory)": "complex64 で加算する（GPU メモリを節約）", "Full bearing width of the image": "画像の方位全幅",
+    "Accumulate in complex64 (half the memory for the echo spectra)": "complex64 で加算する（エコースペクトルのメモリが半分）", "Full bearing width of the image": "画像の方位全幅",
     "Beams, evenly spaced in sine of bearing": "ビーム数。方位の正弦で等間隔", "Nearest image range": "画像の最短距離",
     "Farthest image range": "画像の最長距離", "Range step; empty means one third of the range cell": "距離刻み。空欄は距離分解能の 3 分の 1",
     "Extra spectral window in the matched filter": "整合フィルタに追加するスペクトル窓", "Scenario name": "シナリオ名",

@@ -2,6 +2,7 @@
 
 import ast
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from conftest import merged  # noqa: E402
 from fls_sim.core.api import golden_scene, load_config, load_ping, prepare, scene_preview  # noqa: E402
 from fls_sim.core.config import SimConfig  # noqa: E402
 from fls_sim.core.config.presets import baseline, golden_reference, shadow_demo  # noqa: E402
-from fls_sim.gui import theme  # noqa: E402
+from fls_sim.gui import main_window, theme, workers  # noqa: E402
 from fls_sim.gui.main_window import MainWindow  # noqa: E402
 from fls_sim.gui.panels.editors import NumberEdit  # noqa: E402
 from fls_sim.gui.views.imaging import merge_rows  # noqa: E402
@@ -611,3 +612,158 @@ def test_models_are_drawn_quickly_from_every_side(window, app):
         assert np.sum((colors[:, 0] > 120) & (colors[:, 1] < 90) & (colors[:, 2] < 60)) > 50     # some target is in view
     canvas.camera.center, canvas.camera.distance = np.array([42.0, 9.0, 17.75]), 1.2             # inside the wreck
     canvas.grab()
+
+def slow_comparison(window, app):
+    """Start a comparison that would take minutes, and return once it is at work on the first slow image."""
+    for name, value in (("sbl_iterations", 500), ("iaa_iterations", 100)):
+        path = ("imaging", "beamformer", name)
+        edit(form_with(window, path), path, value)
+    edit(form_with(window, ("imaging", "num_beams")), ("imaging", "num_beams"), 512)
+    window.compare_view.set_checked(["das", "iaa", "sbl"])
+    window.compare()
+    wait(app, lambda: "beamforming: IAA" in window.stage.text())
+
+
+def test_cancel_answers_at_once_and_drops_late_images(window, app):
+    view, got = window.compare_view, []
+    slow_comparison(window, app)
+    view.imageReady.connect(got.append)
+    window.act_cancel.trigger()
+    assert window.stage.text() == "Comparison: cancelling..." and not window.act_cancel.isEnabled()
+    assert not view.start.isEnabled()
+    window._compared.emit(view.items["das"])                  # as if it was on its way
+    window.act_cancel.trigger()
+    t = time.perf_counter()
+    wait(app, lambda: not window.runner.busy)
+    assert time.perf_counter() - t < 10 and got == []         # minutes without cooperation; well below 1 s on an idle machine
+    assert window.stage.text() == "Comparison cancelled" and view.start.isEnabled() and window.act_run.isEnabled()
+    assert set(view.items) == {"das"}
+
+    # The next comparison goes on with the same ping.
+    ping, done = view.items["das"].ping, view.items["das"]
+    assert window.state.results.ping is ping
+    view.set_checked(["das", "cf"])
+    window.compare()
+    assert window.runner.busy
+    wait(app, lambda: not window.runner.busy and len(view._plots) == 2)
+    assert view.items["das"] is done and view.items["cf"].ping is ping
+
+
+def test_cancelled_comparison_of_a_new_scene_keeps_the_old_results(window, app):
+    window.verify()
+    wait(app, lambda: not window.runner.busy and window.imaging.display is not None)
+    old = window.state.results
+    edit(form_with(window, ("seed",)), ("seed",), "99")
+    slow_comparison(window, app)
+    window.act_cancel.trigger()
+    wait(app, lambda: not window.runner.busy)
+    view = window.compare_view
+    assert window.state.results is old and window.imaging.display is not None
+    ping = view.items["das"].ping
+    assert ping is not old.ping and window._usable_ping() is ping and view.nodes["das"].text(1) != "changed"
+    edit(form_with(window, ("seed",)), ("seed",), str(old.cfg.seed))
+    assert window._usable_ping() is old.ping
+
+
+def test_comparison_keeps_only_what_it_shows(window, app):
+    import gc
+    import weakref
+
+    view = window.compare_view
+    view.set_checked(["das", "cf"])
+    pings = []
+    for seed in ("5", "6", "7"):
+        edit(form_with(window, ("seed",)), ("seed",), seed)
+        window.compare()
+        wait(app, lambda: not window.runner.busy and len(view._plots) == 2)
+        pings.append(weakref.ref(window.state.results.ping))
+    item = view.items["das"]
+    assert item.image.data.dtype == np.float32 and len(item.display.levels) == 1
+    wait(app, lambda: window.scene3d.canvas.drape is not None)
+    del item
+    gc.collect()
+    assert [p() is None for p in pings] == [True, True, False]
+
+
+def test_redrawing_a_comparison_frees_the_old_plots(window, app):
+    """Every plot holds its image, and a comparison redraws all of them for every image that arrives."""
+    import gc
+    import weakref
+
+    view = window.compare_view
+    view.set_checked(["das", "cf", "slsc"])
+    window.compare()
+    wait(app, lambda: not window.runner.busy and len(view._plots) == 3)
+    old = [weakref.ref(q) for pair in view._plots.values() for q in pair]
+    view._plots["cf"][0].vb.sigRangeChangedManually.emit([True, True])                # what the mouse wheel does
+    assert view._zoom is not None
+    view.draw()
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    app.processEvents()
+    gc.collect()
+    assert len(view._plots) == 3 and [q() for q in old] == [None] * 6
+
+
+@pytest.mark.parametrize("state", ["idle", "run", "compare", "cancelling"])
+def test_closing_never_waits_long(window, app, state):
+    if state == "run":
+        edit(form_with(window, ("reverberation", "scatterers_per_cell")), ("reverberation", "scatterers_per_cell"), 400)
+        window.run()
+        wait(app, lambda: window.progress.value() > 10)
+    elif state != "idle":
+        slow_comparison(window, app)
+    if state == "cancelling":
+        window.act_cancel.trigger()
+    window._saved = window.state.cfg
+    ended = []
+    window.closed.connect(lambda: ended.append(window.runner.busy))
+    t = time.perf_counter()
+    window.close()
+    assert time.perf_counter() - t < main_window.CLOSE_LIMIT_S + 2 and ended == [False] and not window.isVisible()
+    assert not workers._abandoned                                # everything really ended
+    app.processEvents()                                         # late signals of the worker do no harm
+    window.runner.start("late", lambda **_: None)
+    window.imaging.job.submit(lambda: ended.append("late"))
+    assert not window.runner.busy and window.imaging.job.shutdown(1000) and ended == [False]
+
+
+def test_closing_gives_up_on_work_that_does_not_stop(window, app, monkeypatch):
+    """For example a compilation of the kernels, which nothing can interrupt."""
+    monkeypatch.setattr(main_window, "CLOSE_LIMIT_S", 0.2)
+    release, at_work = threading.Event(), threading.Barrier(3)
+
+    def stubborn(**_):
+        at_work.wait(30)
+        release.wait(60)
+
+    window.runner.start("stubborn", stubborn)
+    window.warmer.submit(stubborn)
+    at_work.wait(30)
+    window.warmer.submit(lambda: workers._abandoned.append("a waiting job started"))
+    t = time.perf_counter()
+    window.close()
+    assert time.perf_counter() - t < 3
+    (thread, _), pool = workers._abandoned
+    release.set()
+    assert thread.wait(10_000) and pool.waitForDone(10_000)
+    app.processEvents()
+    workers._abandoned.clear()
+
+
+@pytest.mark.parametrize("state", ["start", "run", "compare"])
+def test_no_process_stays_behind(state, tmp_path):
+    """The real program with cold kernels, closed in the middle of something."""
+    import subprocess
+    import sys
+
+    env = {**os.environ, "NUMBA_CACHE_DIR": str(tmp_path)}
+    with subprocess.Popen([sys.executable, "-m", "fls_sim.gui", "shadow_demo", "--smoke-test", state], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, env=env) as p:
+        try:
+            assert p.stdout.readline().strip() == "closing"
+            t = time.perf_counter()
+            _, errors = p.communicate(timeout=60)
+        finally:
+            p.kill()
+    assert p.returncode == 0 and "Traceback" not in errors, errors
+    assert time.perf_counter() - t < main_window.CLOSE_LIMIT_S + 5

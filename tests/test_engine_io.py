@@ -68,6 +68,54 @@ def test_ten_thousand_scatterers_need_little_memory():
     assert peak < 600
 
 
+def test_receiver_works_in_place_only_when_asked(small):
+    from fls_sim.core.engine import prepare, receive, synthesize_echoes
+    from fls_sim.core.progress import Reporter
+
+    for cfg in (small, merged(small, receiver={"adc": {"enabled": False}})):
+        setup = prepare(cfg)
+        echoes, _ = synthesize_echoes(setup, Reporter(None, None, {}))
+        before = echoes.copy()
+        want = receive(setup, echoes, 1)
+        assert np.array_equal(echoes, before)
+        got = receive(setup, echoes, 1, overwrite=True)
+        assert np.array_equal(got[0], want[0]) and got[1:3] == want[1:3] and not np.array_equal(echoes, before)
+
+
+def test_a_ping_needs_little_more_than_its_own_record():
+    """One copy of the record in double precision, the ADC codes and working memory; there used to be five copies."""
+    cfg = merged(golden_reference(), receiver={"record_range_m": 100.0})
+    simulate(merged(cfg, array={"num_elements": 8}))                       # libraries and tables
+    tracemalloc.start()
+    ping = simulate(cfg)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 2.2 * 8 * ping.adc.size
+
+
+def test_cancel_reaches_every_stage(small):
+    """Cancel at the n-th check, for every n: the run always stops there and never returns a result."""
+    class Nth(CancelToken):
+        def __init__(self, n):
+            super().__init__()
+            self.left = n
+
+        def raise_if_cancelled(self):
+            self.left -= 1
+            if self.left < 0:
+                self.cancel()
+            super().raise_if_cancelled()
+
+    cfg = merged(small, reverberation={"max_range_m": 11.0})
+    probe = Nth(10**9)
+    simulate(cfg, cancel=probe)
+    total = 10**9 - probe.left
+    assert total > 40
+    for n in range(0, total, 5):
+        with pytest.raises(SimulationCancelled):
+            simulate(cfg, cancel=Nth(n))
+
+
 @pytest.mark.parametrize("fmt", ["mat", "bin"])
 @pytest.mark.parametrize("dtype,endian", [("float32", "little"), ("int32", "big"), ("float32", "big")])
 def test_export_round_trip(small, tmp_path, fmt, dtype, endian):

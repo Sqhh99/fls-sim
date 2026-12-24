@@ -9,6 +9,7 @@ from functools import cached_property
 
 import numpy as np
 import scipy.fft as sfft
+from scipy.signal import sosfilt
 
 from .config.models import SimConfig
 from .geometry.array import ReceiveArray, element_gain, transmit_gain
@@ -19,7 +20,7 @@ from .kernels import PingPlan, cpu_backend, make_kernel, resolve_backend
 from .physics.absorption import Medium
 from .physics.noise_level import noise_density
 from .physics.sonar_equation import amp_to_db, source_peak_upa
-from .progress import CancelToken, ProgressFn, Reporter
+from .progress import CancelToken, Check, ProgressFn, Reporter, never
 from .receiver.frontend import bandpass_sos, down_convert, quantize, tvg_curve_db, volts_per_upa
 from .receiver.impairments import ElementErrors, draw_errors
 from .receiver.noise import add_noise
@@ -29,6 +30,7 @@ from .scene.targets import make_blockers, target_scatterers
 from .verify.theory import output_snr_db
 from .waveform import Pulse
 
+_ROWS = 16              # elements that pass the receiver at once
 STAGES = {"targets": 1.0, "seafloor": 20.0, "noise": 2.0, "receiver": 3.0, "truth": 1.0}
 
 
@@ -118,9 +120,8 @@ def synthesize_echoes(setup: PingSetup, report: Reporter, include=("target", "se
 
     If a GPU runs out of memory before the seafloor starts, the CPU takes over and ``log`` says so.
     """
-    cfg, plan = setup.cfg, setup.plan
-    total = np.zeros((plan.num_elements, plan.n_syn // 2 + 1), complex)
-    paths = 0
+    cfg, plan = setup.cfg, replace(setup.plan, check=report.check)
+    total, paths = None, 0
     if "target" in include and cfg.targets:
         kernel = make_kernel("direct", setup.backend, plan.device)
         kernel.begin(plan)
@@ -128,8 +129,9 @@ def synthesize_echoes(setup: PingSetup, report: Reporter, include=("target", "se
         for i, t in enumerate(cfg.targets):
             report.update("targets", i / len(cfg.targets), f"target {t.id}")
             kernel.add(target_scatterers(t, setup.blockers, plan.tx_w, plan.c, rng))
-        part = kernel.finish()
-        total += part.data
+        total = kernel.finish().data              # the direct kernel covers every bin
+    if total is None:
+        total = np.zeros((plan.num_elements, plan.n_syn // 2 + 1), complex)
     floor = setup.seafloor if "seafloor" in include else None
     if floor is not None and floor.num_rings > 0:
         bounds = floor.eta_bounds(plan.rx_w, plan.vel_platform, plan.doppler_model)
@@ -149,42 +151,50 @@ def synthesize_echoes(setup: PingSetup, report: Reporter, include=("target", "se
             kernel.add(batch)
             report.update("seafloor", 0.95 * done, f"{100 * done:.0f}% of the seafloor")
         paths = kernel.paths_done
-        part = kernel.finish()
-        total[:, part.first_bin:part.first_bin + part.data.shape[1]] += part.data
+        kernel.add_to(total)
     return total, paths
 
 
-def receive(setup: PingSetup, echoes: np.ndarray, noise_seed: int | None, report: Reporter | None = None
-            ) -> tuple[np.ndarray, float, int, np.ndarray]:
+def receive(setup: PingSetup, echoes: np.ndarray, noise_seed: int | None, report: Reporter | None = None, *,
+            overwrite: bool = False) -> tuple[np.ndarray, float, int, np.ndarray]:
     """Element errors, noise, hydrophone, bandpass, TVG and ADC.
 
-    Returns ADC codes (M, N), volts per LSB, clipped samples and the TVG curve in dB.
-    ``echoes`` is not changed. ``noise_seed`` None leaves the noise out.
+    Returns ADC codes (M, N), volts per LSB, clipped samples and the TVG curve in dB. ``noise_seed`` None leaves the
+    noise out. ``overwrite`` works inside ``echoes`` and destroys them, which saves a copy of the whole record.
     """
     cfg, plan, n = setup.cfg, setup.plan, setup.num_samples
     err = setup.errors
     if report:
         report.update("noise", 0.0, "element errors and noise")
-    spec = echoes * 1.0
+    check = report.check if report else never
+    spec = echoes if overwrite else echoes.copy()
     if cfg.noise_field.enabled and noise_seed is not None:
         add_noise(spec, cfg.noise_field, setup.noise_density, fs=plan.fs, n=plan.n_syn,
                   positions_m=setup.array.positions_a, c=plan.c, excess_db=err.noise_excess_db,
-                  rng=np.random.default_rng([noise_seed, 31]))
+                  rng=np.random.default_rng([noise_seed, 31]), check=check)
     spec *= err.response[:, None]
     if report:
         report.update("receiver", 0.0, "bandpass, TVG and ADC")
-    volts = sfft.irfft(spec, plan.n_syn, axis=1, workers=-1, overwrite_x=True)[:, :n]
-    del spec
-    volts = volts * volts_per_upa(cfg.receiver)
-    sos = bandpass_sos(cfg.receiver, plan.fs)
-    if sos is not None:
-        from scipy.signal import sosfilt
-
-        for m in range(volts.shape[0]):
-            volts[m] = sosfilt(sos, volts[m])
+    # The samples replace the spectrum they come from: M complex bins have room for 2 M real samples.
+    volts = spec.view(np.float64)[:, :n]
+    scale, sos = volts_per_upa(cfg.receiver), bandpass_sos(cfg.receiver, plan.fs)
     tvg = tvg_curve_db(cfg.receiver.tvg, np.arange(n) / plan.fs, plan.c, plan.alpha0)
-    volts *= 10.0 ** (tvg / 20.0)
-    adc, lsb, clipped = quantize(volts, cfg.receiver.adc)
+    gain = 10.0 ** (tvg / 20.0)
+    blocks = [slice(i, i + _ROWS) for i in range(0, plan.num_elements, _ROWS)]
+    peak = 0.0
+    for b in blocks:
+        check()
+        v = sfft.irfft(spec[b], plan.n_syn, axis=1, workers=-1)[:, :n] * scale
+        if sos is not None:
+            v = sosfilt(sos, v, axis=1)
+        v *= gain
+        peak = max(peak, float(np.max(np.abs(v))))
+        volts[b] = v
+    adc, clipped = np.empty(volts.shape, np.int32), 0
+    for b in blocks:
+        check()
+        adc[b], lsb, lost = quantize(volts[b], cfg.receiver.adc, peak)
+        clipped += lost
     return adc, lsb, clipped, tvg
 
 
@@ -198,17 +208,17 @@ def simulate(cfg: SimConfig, *, progress: ProgressFn | None = None, cancel: Canc
 
     echoes, paths = synthesize_echoes(setup, report, log=log)
     marks.append(("echoes", time.perf_counter()))
-    adc, lsb, clipped, tvg = receive(setup, echoes, cfg.seed, report)
+    adc, lsb, clipped, tvg = receive(setup, echoes, cfg.seed, report, overwrite=True)
     del echoes
     marks.append(("receiver", time.perf_counter()))
     iq = None
     if cfg.receiver.iq_enabled:
         report.update("receiver", 0.6, "IQ down-conversion")
-        iq = down_convert(adc * np.float64(lsb), cfg.waveform.center_frequency_hz, setup.plan.fs,
-                          cfg.receiver.iq_sample_rate_hz)
+        iq = down_convert(adc, cfg.waveform.center_frequency_hz, setup.plan.fs, cfg.receiver.iq_sample_rate_hz,
+                          scale=lsb, check=report.check)
     marks.append(("iq", time.perf_counter()))
     report.update("truth", 0.0, "ground truth")
-    truth = ground_truth(setup)
+    truth = ground_truth(setup, report.check)
     marks.append(("truth", time.perf_counter()))
     if clipped:
         log.append(f"{clipped:,} samples clipped at the ADC ({100 * clipped / adc.size:.3f}%)")
@@ -267,12 +277,16 @@ def target_truth(setup: PingSetup, index: int) -> TargetTruth:
         size_m=None if own is None else [float(q) for q in 2 * own.half], model=None if own is None else own.model)
 
 
-def ground_truth(setup: PingSetup) -> GroundTruth:
+def ground_truth(setup: PingSetup, check: Check = never) -> GroundTruth:
+    def one(i: int) -> TargetTruth:
+        check()
+        return target_truth(setup, i)
+
     floor = setup.seafloor
     length = setup.array.aperture_m + setup.array.mean_spacing_m
     bw = np.degrees(0.886 * setup.plan.wavelength / length) if length > 0 else 360.0
     return GroundTruth(
-        targets=[target_truth(setup, i) for i in range(len(setup.cfg.targets))], sound_speed_mps=setup.medium.c,
+        targets=[one(i) for i in range(len(setup.cfg.targets))], sound_speed_mps=setup.medium.c,
         absorption_db_per_km=setup.plan.alpha0 * 1e3,
         noise_density_db=float(setup.noise_density(setup.plan.pulse.f0)) if setup.cfg.noise_field.enabled else float(
             "-inf"),
