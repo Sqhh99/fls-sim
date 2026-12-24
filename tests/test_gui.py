@@ -679,6 +679,8 @@ def test_comparison_keeps_only_what_it_shows(window, app):
         pings.append(weakref.ref(window.state.results.ping))
     item = view.items["das"]
     assert item.image.data.dtype == np.float32 and len(item.display.levels) == 1
+    # A drape that is still being made for the 3D view holds its ping until it is done.
+    assert window.scene3d.job._pool.waitForDone(60_000)
     wait(app, lambda: window.scene3d.canvas.drape is not None)
     del item
     gc.collect()

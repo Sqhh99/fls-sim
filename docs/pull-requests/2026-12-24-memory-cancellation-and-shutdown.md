@@ -73,6 +73,8 @@ Run on macOS arm64, Python 3.12, Numba backend, unless noted.
 - [ ] CI on Ubuntu, Windows and macOS for the last commit: see the checks of this pull request. In the run above, Ubuntu with
   Python 3.11 failed, because MUSIC and ESPRIT worked for up to 2.4 s between two cancel checks on that slow machine. `0e62495`
   fixes this; the images stay bit-identical.
+  The next run passed there but failed once on Python 3.13: a test looked for released pings while a job for the 3D view still
+  held one. The test now waits for that job; the program did not change.
 - [ ] By hand on a Windows desktop: not done, the workflow has no real display.
 - [ ] PyTorch/CUDA backend: not run, no such device here.
 
