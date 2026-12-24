@@ -46,6 +46,24 @@ fls-sim-gui --lang zh               # en、ja 或 zh，仅对本次运行有效
 界面支持英文、日文和简体中文，默认跟随系统语言；可在“语言 (Language)”菜单中更改，下次启动时生效。命令行输出和导出的文件始终为英文。
 详见[界面使用指南](docs/gui_guide.zh-CN.md)。
 
+## 目标与 3D 模型
+
+目标可以是点、球体、长方体、圆柱、内置模型（`fish` 鱼、`ship` 船、`diver` 蛙人），或您自己的 `.obj` 和 `.stl` 文件。它们都会遮挡声线、
+产生声影，并从朝向声呐的一侧返回回波。可以试试 `fls-sim run target_library -o out --image`。
+
+```yaml
+targets:
+- {id: WRECK, shape: ship, position_ned_m: [42, 9, 17.75], heading_deg: 55, roll_deg: 8}
+- {id: PART, shape: mesh, mesh_file: models/part.stl, mesh_fit: scale, mesh_scale: 0.001, position_ned_m: [20, 0, 19], echo_model: highlights}
+```
+
+- 内置目标自带默认尺寸和目标强度，每个字段都可以覆盖。这些目标强度只是占位值。
+- `mesh_fit` 决定尺寸：`length` 保持比例，`dimensions` 拉伸，`scale` 使用文件中每单位对应的米数。
+- `mesh_forward` 和 `mesh_up` 指定文件中的轴。许多 `.obj` 文件以 `y` 为向上轴。
+- 相对模型路径以配置文件所在文件夹为起点，因此可以整体移动包含场景和模型的文件夹。
+- 其他格式请先转换为 `.obj` 或 `.stl`。添加内置模型的方法见
+  [models/README.md](src/fls_sim/core/geometry/models/README.md)。
+
 ## 波束形成算法
 
 28 种算法可对同一次 ping 成像：聚焦、加权、FFT 和子带波束形成，相干因子、DMAS、SLSC、反卷积、MVDR 及其变体、MUSIC、ESPRIT、IAA、

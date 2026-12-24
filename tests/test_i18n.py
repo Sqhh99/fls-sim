@@ -15,7 +15,7 @@ from pydantic import BaseModel  # noqa: E402
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 import fls_sim  # noqa: E402
-from fls_sim.core.api import ALGORITHMS, FAMILIES  # noqa: E402
+from fls_sim.core.api import ALGORITHMS, FAMILIES, LIBRARY  # noqa: E402
 from fls_sim.core.config import SimConfig  # noqa: E402
 from fls_sim.core.config.models import TargetConfig  # noqa: E402
 from fls_sim.core.config.presets import PRESETS  # noqa: E402
@@ -30,7 +30,7 @@ CATALOGS = pytest.mark.parametrize("catalog", [ja, zh], ids=["ja", "zh"])
 SAME = {"LFM", "HFM", "CW", "Thorp", "Francois-Garrison", "Hann", "Taylor", "PyTorch (GPU)", "Numba (CPU)", "NumPy (CPU)",
         "1 + 2v/c", "(c + v)/(c - v)", "pH", "Viridis", "Inferno", "Cividis", "TS (dB)", "", "Hamming", "Blackman", "Chebyshev",
         "CF-DAS", "GCF-DAS", "PCF-DAS", "SCF-DAS", "DMAS", "DS-DMAS", "p-DAS", "SLSC", "CLEAN", "MVDR (Capon)", "APES", "ESB-MVDR",
-        "MUSIC", "ESPRIT", "iMAP", "IAA", "SBL", "OMP"}
+        "MUSIC", "ESPRIT", "iMAP", "IAA", "SBL", "OMP", "X", "Y", "Z", "\u2212X", "\u2212Y", "\u2212Z"}
 # Raised for programming errors or by the command line, never shown in the interface.
 INTERNAL = ("unknown kernel", "unknown source", "override ", "unknown configuration field", "not valid ", "7 is not an exported ping",
             "7 holds 7 values", "ping.mat holds no", "no passband ping.bin")
@@ -69,6 +69,7 @@ def interface_texts() -> set[str]:
     out |= set(targets.COLUMNS) | set(waveform.MODES) | set(theme.colormaps())
     out |= {imaging.CARTESIAN, imaging.POLAR, imaging.RECEIVED, imaging.STRENGTH}
     out |= {main_window.RUN, main_window.VERIFY, main_window.GOLDEN, main_window.EXPORT, main_window.COMPARE, main_window.MATLAB}
+    out |= {t.summary for t in LIBRARY.values()}
     out |= set(FAMILIES) | {a.summary for a in ALGORITHMS.values()}
     out |= {compare.OWN_PEAK, compare.COMMON} | set(compare.COLUMNS) | set(compare.TIPS) | set(scene3d.VIEWS)
     out |= {n.replace("_", " ").capitalize() for n in PRESETS}
@@ -93,7 +94,7 @@ def interface_texts() -> set[str]:
 def engine_messages() -> set[str]:
     out = set()
     for node, name in calls("core"):
-        if name in ("ValueError", "ConfigError", "ExportError", "MemoryError") and node.args:
+        if name in ("ValueError", "ConfigError", "ExportError", "MemoryError", "MeshError") and node.args:
             out |= set(literals(node.args[0]))
         elif name == "update" and len(node.args) == 3:
             out |= set(literals(node.args[2]))

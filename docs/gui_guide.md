@@ -44,6 +44,10 @@ File, Export MATLAB code writes all beamforming algorithms as `.m` files, with t
 - A value the engine cannot use is outlined in red, the reason appears below the panel, and Run is
   disabled until it is fixed.
 - Targets can be added, duplicated and deleted. Click a target in the Scene tab to select it.
+- **Library** adds a fish, a ship, a diver, a simple solid or a 3D model of your own (`.obj` or `.stl`). An imported model is taken
+  as meters, or as millimeters if it would be too large. Then set its length, its position and, if it lies on its side, the
+  forward and up axis. The form shows only the fields that matter for the chosen shape.
+- A model file that is missing or damaged is reported below the panel, like any other value the engine cannot use.
 - Channel lists accept ranges, for example `3, 17, 40-43`. Channels count from 0.
 
 ## Tabs

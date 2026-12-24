@@ -363,8 +363,7 @@ class ImagingView(QtWidgets.QWidget):
 
         if self.show_shadow.isChecked():
             for t in truth.targets:
-                if len(t.shadow_outline_ne_m) > 2:
-                    ne = np.array(t.shadow_outline_ne_m)
+                for ne in t.shadow_loops:
                     pts = np.column_stack([ne, np.full(len(ne), cfg.environment.water_depth_m)])
                     x, y = self._place(*image_coordinates(cfg, np.concatenate([pts, pts[:1]])))
                     add(pg.PlotCurveItem(x, y, pen=theme.pen("#ffffff", 1.5, dash=True)))

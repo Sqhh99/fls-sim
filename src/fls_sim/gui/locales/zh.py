@@ -186,7 +186,7 @@ TEXT = {
         "发射声线 = 自发射换能器出发的声线；发射与返回声线 = 另加返回 8 个子阵的声线；关闭 = 无声影",
     "Unique identifier": "唯一标识符", "Display name": "显示名称",
     "Target center in world NED at transmit time": "发射时刻目标中心在世界 NED 坐标系中的位置",
-    "Target velocity in world NED": "目标在世界 NED 坐标系中的速度", "Shape used for shadow and highlights": "用于声影和亮点的形状",
+    "Target velocity in world NED": "目标在世界 NED 坐标系中的速度",
     "Length, width, height. Sphere: length is the diameter. Cylinder: length along its axis, width is the diameter":
         "长、宽、高。球体：长为直径。圆柱：长沿轴向，宽为直径",
     "Heading of the length axis, clockwise from north": "长轴的航向，自北顺时针", "Orientation of a cylinder": "圆柱的朝向",
@@ -374,11 +374,55 @@ TEXT = {
     "Sparsity weight": "稀疏权重",
     "Sparsity weight relative to the strongest beam of a range row": "稀疏权重，相对于距离行中最强的波束",
     "Echoes per row": "每行回波数", "Echoes extracted from every range row": "从每个距离行提取的回波数",
+    # target library and 3D models
+    ".obj or .stl file": ".obj 或 .stl 文件",
+    "3D models": "3D 模型",
+    "Choose a 3D model": "选择 3D 模型",
+    "Import a 3D model...": "导入 3D 模型...",
+    "Could not import the model": "无法导入模型",
+    "The model has no length along its forward axis.": "模型沿其前向轴没有长度。",
+    "Library": "目标库",
+    "Add a point target": "添加点目标",
+    "Add a fish, a ship, a diver, a simple solid or your own 3D model": "添加鱼、船、蛙人、简单几何体或您自己的 3D 模型",
+    "Model file": "模型文件",
+    "Forward axis": "前向轴",
+    "Up axis": "向上轴",
+    "Size from": "尺寸依据",
+    "Meters per unit": "每单位米数",
+    "Position marks": "位置对应点",
+    "3D model, .obj or .stl. Relative paths start at the configuration file":
+        "3D 模型，.obj 或 .stl。相对路径以配置文件所在文件夹为起点",
+    "Axis of the model file that points forward, along the length": "模型文件中指向前方（沿长度方向）的轴",
+    "Axis of the model file that points up": "模型文件中指向上方的轴",
+    "Meters per unit of the model file, for example 0.001 for millimeters":
+        "模型文件中每单位对应的米数，例如毫米为 0.001",
+    "Pitch of the target, front up positive": "目标的俯仰角，前端向上为正",
+    "Roll of the target about its length axis, starboard down positive": "目标绕长轴的横滚角，右舷向下为正",
+    "Point of the model that sits at the target position: the middle of its bounding box or of its underside":
+        "模型上与目标位置重合的点：包围盒的中心或其底面的中心",
+    "length = scale evenly to the given length; dimensions = stretch to length, width and height; scale = multiply the units of the file by a factor":
+        "length = 按给定长度等比缩放；dimensions = 拉伸到给定的长、宽、高；scale = 将文件单位乘以系数",
+    "Shape used for shadow and highlights: a simple solid, a built-in model, or mesh for a model file":
+        "用于声影和亮点的形状：简单几何体、内置模型，或用 mesh 表示模型文件",
+    "Single fish. The flank over the swim bladder returns most of the echo.": "单条鱼。鳔所在的体侧返回大部分回波。",
+    "Small vessel with a wheelhouse and a mast, afloat or as a wreck on the seafloor.":
+        "带驾驶室和桅杆的小型船只，可漂浮，也可作为海底沉船。",
+    "Swimming diver with a steel air tank, which returns most of the echo.": "游动的蛙人，其钢制气瓶返回大部分回波。",
+    "Target library": "目标库",
+    "3D model file": "3D 模型文件",
+    "Fish": "鱼",
+    "Ship": "船",
+    "Diver": "蛙人",
+    "Length, keep proportions": "长度，保持比例",
+    "Length, width and height": "长、宽、高",
+    "Units of the file": "文件单位",
+    "Center": "中心",
+    "Middle of the underside": "底面中心",
 }
 
 MESSAGES = {
     # progress
-    "done": "完成", "target {id}": "目标 {id}", "full seafloor, {n} scatterers": "完整海底，{n} 个散射体",
+    "done": "完成", "full seafloor, {n} scatterers": "完整海底，{n} 个散射体",
     "{n} scatterers, {kernel}": "{n} 个散射体，{kernel}", "{n} scatterers": "{n} 个散射体", "{p}% of the seafloor": "海底已完成 {p}%",
     "element errors and noise": "阵元误差与噪声", "bandpass, TVG and ADC": "带通、TVG 与 ADC", "IQ down-conversion": "IQ 下变频",
     "ground truth": "真值", "matched filter": "匹配滤波", "beamforming": "波束形成", "measuring {id}": "正在测量 {id}",
@@ -414,7 +458,6 @@ MESSAGES = {
     "lower band edge must be above 0 Hz": "频带下限必须高于 0 Hz",
     "reverberation.max_range_m must exceed min_range_m": "reverberation.max_range_m 必须大于 min_range_m",
     "target {id}: dimensions must be positive": "目标 {id}：尺寸必须为正",
-    "target {id}: the highlight model needs a sphere, box or cylinder": "目标 {id}：亮点模型需要球体、长方体或圆柱",
     "tvg.max_gain_db must not be below min_gain_db": "tvg.max_gain_db 不得小于 min_gain_db",
     "receiver.bandpass_hz must be two increasing positive frequencies": "receiver.bandpass_hz 必须是两个递增的正频率",
     "noise_field.coherence is 'custom' but custom_csv is empty": "noise_field.coherence 为 'custom'，但 custom_csv 为空",
@@ -448,4 +491,30 @@ MESSAGES = {
     "cannot write to {path}: {error}": "无法写入 {path}：{error}", "cannot read {path}: {error}": "无法读取 {path}：{error}",
     "{names} exceeds the 2 GB limit of the .mat format; use .bin instead": "{names} 超出 .mat 格式的 2 GB 限制；请改用 .bin",
     "the top level of a configuration file must be a mapping": "配置文件的顶层必须是映射",
+    # target library and 3D models
+    "model targets": "内置模型", "Target strength of built-in models, largest error": "内置模型的目标强度，最大误差",
+    "Drawn against simulated shadow, area that differs": "绘制声影与仿真声影的面积差异",
+    "target {id}: the highlight model needs a shape with a surface": "目标 {id}：亮点模型需要有表面的形状",
+    "target {id}: shape is 'mesh' but mesh_file is empty":
+        "目标 {id}：shape 为 'mesh'，但 mesh_file 为空。请选择模型文件",
+    "target {id}: the model file must be .obj or .stl; convert other formats first":
+        "目标 {id}：模型文件必须是 .obj 或 .stl；请先转换其他格式",
+    "target {id}: mesh_forward and mesh_up must be different axes": "目标 {id}：前向轴和向上轴必须是不同的轴",
+    "target {id}: mesh_file needs shape 'mesh', not '{shape}'":
+        "目标 {id}：mesh_file 需要 shape 为 'mesh'，而不是 '{shape}'",
+    "target {id}: the projector sees no part of the surface; is it inside the model?":
+        "目标 {id}：发射器看不到模型表面的任何部分；它是否位于模型内部？",
+    # After all other texts that start with a target, and before those that start with any name.
+    "target {id}: {msg}": "目标 {id}：{msg}", "target {id}": "目标 {id}",
+    "{name}, line {n}: not a valid vertex or face": "{name}，第 {n} 行：不是有效的顶点或面",
+    "{name}: a coordinate is not a finite number": "{name}：存在非有限的坐标值",
+    "{name}: a vertex is not three numbers": "{name}：某个顶点不是三个数字",
+    "{name}: more than {n} triangles": "{name}：三角形超过 {n} 个",
+    "{name}: not an STL file, or cut short": "{name}：不是 STL 文件，或文件不完整",
+    "{name}: only .obj and .stl models can be read": "{name}：只能读取 .obj 和 .stl 模型",
+    "{name}: the file ends inside a triangle": "{name}：文件在三角形中间结束",
+    "{name}: the file holds no faces": "{name}：文件中没有面",
+    "{name}: the file is larger than {n} MB": "{name}：文件大于 {n} MB",
+    "the model has no length along its forward axis": "模型沿其前向轴没有长度",
+    "the model has no surface": "模型没有表面",
 }

@@ -174,13 +174,26 @@ class IntListEdit(TextEdit):
         super().set_value(", ".join(str(i) for i in v or []))
 
 
+def choose_csv(parent: QtWidgets.QWidget, start: str) -> str:
+    kinds = f"{tr('CSV files')} (*.csv *.txt);;{tr('All files')} (*)"
+    return QtWidgets.QFileDialog.getOpenFileName(parent, tr("Choose a CSV file"), start, kinds)[0]
+
+
+def choose_model(parent: QtWidgets.QWidget, start: str) -> str:
+    kinds = f"{tr('3D models')} (*.obj *.stl *.OBJ *.STL)"
+    return QtWidgets.QFileDialog.getOpenFileName(parent, tr("Choose a 3D model"), start, kinds)[0]
+
+
 class PathEdit(QtWidgets.QWidget):
+    """File name with a button. ``choose(parent, folder)`` asks for a file and returns its name, or nothing."""
+
     edited = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, hint: str | None = None, choose=choose_csv, parent=None):
         super().__init__(parent)
+        self._choose = choose
         self.line = TextEdit()
-        self.line.setPlaceholderText(tr("CSV file"))
+        self.line.setPlaceholderText(hint or tr("CSV file"))
         button = QtWidgets.QPushButton(tr("Browse"))
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -191,8 +204,7 @@ class PathEdit(QtWidgets.QWidget):
 
     def _browse(self) -> None:
         start = str(Path(self.line.text()).parent) if self.line.text() else ""
-        kinds = f"{tr('CSV files')} (*.csv *.txt);;{tr('All files')} (*)"
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Choose a CSV file"), start, kinds)
+        name = self._choose(self, start)
         if name:
             self.line.set_value(name)
             self.edited.emit()

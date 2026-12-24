@@ -117,6 +117,13 @@ class ConfigPanel(QtWidgets.QWidget):
         except ValidationError as exc:
             self._show_errors(exc)
             return
+        bad = self.targets.model_problems()
+        if bad:
+            for i, text in bad:
+                if i == self.targets.row:
+                    self.targets.form.show_problem(("target", "mesh_file"), text)
+            self._show_lines([f"{tr('Target {id}', id=self.targets.items[i]['id'])}: {text}" for i, text in bad])
+            return
         self.problem.hide()
         self._set_valid(True)
         self.state.set_config(cfg)
@@ -140,6 +147,9 @@ class ConfigPanel(QtWidgets.QWidget):
                 field = next((q for q in reversed(loc) if not q.isdigit()), "")
                 where = label(field) if len(loc) > 1 else ""
             lines.append(f"{where}: {text}" if where else text)
+        self._show_lines(lines)
+
+    def _show_lines(self, lines: list[str]) -> None:
         more = "\n" + tr("and {count} more", count=len(lines) - 3) if len(lines) > 3 else ""
         self.problem.setText("\n".join(lines[:3]) + more)
         self.problem.show()

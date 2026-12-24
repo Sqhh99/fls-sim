@@ -16,7 +16,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .library import LIBRARY
+
 SCHEMA_VERSION = 1
+MESH_FORMATS = (".obj", ".stl")
 
 Vec3 = tuple[float, float, float]
 
@@ -143,28 +146,60 @@ class ReverberationConfig(_Model):
         return self
 
 
+TargetShape = Literal[("point", "sphere", "box", "cylinder", *LIBRARY, "mesh")]
+ModelAxis = Literal["x", "-x", "y", "-y", "z", "-z"]
+
+
 class TargetConfig(_Model):
     id: str = Field(..., description="Unique identifier", min_length=1)
     name: str = Field("", description="Display name")
     position_ned_m: Vec3 = _f((50.0, 0.0, 10.0), "m", "Target center in world NED at transmit time")
     velocity_ned_mps: Vec3 = _f((0.0, 0.0, 0.0), "m/s", "Target velocity in world NED")
     target_strength_db: float = _f(-10.0, "dB re 1 m^2", "Target strength", ge=-120, le=80)
-    shape: Literal["point", "sphere", "box", "cylinder"] = Field("point", description="Shape used for shadow and highlights")
+    shape: TargetShape = Field("point", description="Shape used for shadow and highlights: a simple solid, a built-in model, "
+                                                    "or mesh for a model file")
     dimensions_m: Vec3 = _f((1.0, 1.0, 1.0), "m",
                             "Length, width, height. Sphere: length is the diameter. Cylinder: length along its axis, width is the diameter")
     heading_deg: float = _f(0.0, "deg", "Heading of the length axis, clockwise from north", ge=-360, le=360)
+    pitch_deg: float = _f(0.0, "deg", "Pitch of the target, front up positive", ge=-90, le=90)
+    roll_deg: float = _f(0.0, "deg", "Roll of the target about its length axis, starboard down positive", ge=-180, le=180)
     cylinder_axis: Literal["horizontal", "vertical"] = Field("horizontal", description="Orientation of a cylinder")
+    mesh_file: str | None = Field(None, description="3D model, .obj or .stl. Relative paths start at the configuration file")
+    mesh_forward: ModelAxis = Field("x", description="Axis of the model file that points forward, along the length")
+    mesh_up: ModelAxis = Field("z", description="Axis of the model file that points up")
+    mesh_fit: Literal["length", "dimensions", "scale"] = Field(
+        "length", description="length = scale evenly to the given length; dimensions = stretch to length, width and height; "
+                              "scale = multiply the units of the file by a factor")
+    mesh_scale: float = _f(1.0, "", "Meters per unit of the model file, for example 0.001 for millimeters", gt=0, le=1e6)
+    mesh_pivot: Literal["center", "bottom"] = Field(
+        "center", description="Point of the model that sits at the target position: the middle of its bounding box or of its underside")
     echo_model: Literal["point", "highlights"] = Field(
         "point", description="point = one echo at the center; highlights = random cloud on the lit surface, same total TS"
     )
     num_highlights: int = _f(200, "", "Number of highlights in the cloud", ge=2, le=20000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _library_defaults(cls, data):
+        """A built-in target brings its own size, strength and echo model for the fields that are left out."""
+        shape = data.get("shape") if isinstance(data, dict) else None
+        return {**LIBRARY[shape].defaults(), **data} if isinstance(shape, str) and shape in LIBRARY else data
 
     @model_validator(mode="after")
     def _check(self):
         if any(d <= 0 for d in self.dimensions_m):
             raise ValueError(f"target {self.id}: dimensions must be positive")
         if self.shape == "point" and self.echo_model == "highlights":
-            raise ValueError(f"target {self.id}: the highlight model needs a sphere, box or cylinder")
+            raise ValueError(f"target {self.id}: the highlight model needs a shape with a surface")
+        if self.shape == "mesh":
+            if not self.mesh_file:
+                raise ValueError(f"target {self.id}: shape is 'mesh' but mesh_file is empty")
+            if not self.mesh_file.lower().endswith(MESH_FORMATS):
+                raise ValueError(f"target {self.id}: the model file must be .obj or .stl; convert other formats first")
+            if self.mesh_forward[-1] == self.mesh_up[-1]:
+                raise ValueError(f"target {self.id}: mesh_forward and mesh_up must be different axes")
+        elif self.mesh_file:
+            raise ValueError(f"target {self.id}: mesh_file needs shape 'mesh', not '{self.shape}'")
         return self
 
 

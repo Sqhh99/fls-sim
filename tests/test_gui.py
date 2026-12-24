@@ -530,3 +530,84 @@ def test_cancelling_a_comparison_keeps_finished_images(window, app):
     window.compare()                                          # the rest can be finished later
     wait(app, lambda: not window.runner.busy and len(view._plots) == 4)
     assert view.items["das"] is done
+
+
+def test_library_targets_and_model_import(window, app, tmp_path, monkeypatch):
+    from fls_sim.core.api import LIBRARY
+
+    p = window.panel.targets
+    entries = {a.data(): a for a in p.library_button.menu().actions() if a.data()}
+    assert set(entries) == {"point", "sphere", "box", "cylinder", *LIBRARY}
+    entries["ship"].trigger()
+    t = window.state.cfg.targets[-1]
+    assert (t.shape, t.name, t.dimensions_m, t.target_strength_db) == ("ship", "Ship", LIBRARY["ship"].dimensions_m, 10.0)
+
+    good, bad = tmp_path / "part.obj", tmp_path / "bad.stl"
+    good.write_text("v 0 0 0\nv 4000 0 0\nv 0 2000 0\nv 0 0 1000\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n")      # millimeters
+    bad.write_bytes(b"nonsense")
+    chosen = [str(bad)]
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (chosen[0], ""))
+    p.import_action.trigger()
+    (box,) = p.findChildren(QtWidgets.QMessageBox)
+    assert "not an STL file" in box.text() and len(window.state.cfg.targets) == 2
+    box.close()
+    chosen[0] = str(good)
+    p.import_action.trigger()
+    t = window.state.cfg.targets[-1]
+    assert (t.shape, t.name, t.mesh_file, t.dimensions_m, t.echo_model) == ("mesh", "part", str(good), (4.0, 2.0, 1.0), "highlights")
+    edit(p.form, ("target", "dimensions_m"), (2.0, 2.0, 1.0))
+    assert window.state.cfg.targets[-1].dimensions_m == (2.0, 1.0, 0.5)               # width and height follow
+    edit(p.form, ("target", "mesh_up"), "y")
+    assert window.state.cfg.targets[-1].dimensions_m == (2.0, 0.5, 1.0)
+    wait(app, lambda: len(window.scene.preview.targets) == 3 and len(window.scene.preview.targets[2].faces) == 4)
+
+    before = window.state.cfg
+    p.form.editors["target", "mesh_file"].line.setText(str(bad))
+    p.form.editors["target", "mesh_file"].line.editingFinished.emit()
+    assert not window.panel.valid and not window.act_run.isEnabled() and "not an STL file" in window.panel.problem.text()
+    assert window.state.cfg == before
+    p.form.editors["target", "mesh_file"].line.setText(str(good))
+    p.form.editors["target", "mesh_file"].line.editingFinished.emit()
+    assert window.panel.valid
+
+
+def test_fields_follow_the_shape_and_shared_values_stay(window):
+    p = window.panel.targets
+    f = p.form
+    edit(f, ("target", "position_ned_m"), (15.0, 2.0, 18.0))
+    edit(f, ("target", "velocity_ned_mps"), (0.5, 0.0, 0.0))
+    edit(f, ("target", "target_strength_db"), -17.0)
+
+    def shown():
+        return {k[1] for k, (_, row) in f._rows.items() if f._form.isRowVisible(row)}
+
+    mesh = {"mesh_file", "mesh_forward", "mesh_up", "mesh_fit", "mesh_pivot"}
+    turn = {"heading_deg", "pitch_deg", "roll_deg"}
+    solid = {"dimensions_m", "echo_model", "num_highlights"}
+    always = {"id", "name", "position_ned_m", "velocity_ned_mps", "target_strength_db", "shape"}
+    for shape, want in (("fish", solid | turn), ("cylinder", solid | turn | {"cylinder_axis"}), ("sphere", solid),
+                        ("mesh", solid | turn | mesh), ("diver", solid | turn), ("point", set())):
+        edit(f, ("target", "shape"), shape)
+        assert shown() == always | want, shape
+        assert window.panel.valid == (shape != "mesh")                                # a model needs its file
+        t = p.items[p.row]
+        assert (t["position_ned_m"], t["velocity_ned_mps"], t["target_strength_db"]) == ((15, 2, 18), (0.5, 0, 0), -17)
+    edit(f, ("target", "shape"), "mesh")
+    edit(f, ("target", "mesh_fit"), "scale")
+    assert "mesh_scale" in shown() and "dimensions_m" not in shown()
+
+
+def test_models_are_drawn_quickly_from_every_side(window, app):
+    from fls_sim.core.config.presets import target_library
+
+    window.scene3d.set_preview(scene_preview(target_library()))
+    window.tabs.setCurrentWidget(window.scene3d)
+    canvas = window.scene3d.canvas
+    canvas.camera.center, canvas.camera.distance = np.array([24.0, 0.0, 18.0]), 12.0
+    canvas.selected = "DIVER"
+    for _ in range(8):
+        canvas.orbit(45, 0)
+        colors = pixels(canvas).reshape(-1, 3)
+        assert np.sum((colors[:, 0] > 120) & (colors[:, 1] < 90) & (colors[:, 2] < 60)) > 50     # some target is in view
+    canvas.camera.center, canvas.camera.distance = np.array([42.0, 9.0, 17.75]), 1.2             # inside the wreck
+    canvas.grab()

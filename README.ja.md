@@ -48,6 +48,24 @@ fls-sim-gui --lang ja               # en、ja、zh のいずれか。その回�
 画面は英語、日本語、簡体字中国語に対応しています。通常はシステムの言語に従います。「言語 (Language)」メニューで変更でき、次回の起動から
 有効になります。コマンドラインの出力と書き出したファイルは常に英語です。詳しくは[画面の使い方](docs/gui_guide.ja.md)をご覧ください。
 
+## 目標と 3D モデル
+
+目標には、点、球、直方体、円柱、内蔵モデル（`fish` 魚、`ship` 船、`diver` ダイバー）、または独自の `.obj`・`.stl` ファイルを使えます。
+いずれも音線を遮り、陰影を作り、ソナーに向いた側からエコーを返します。`fls-sim run target_library -o out --image` で試せます。
+
+```yaml
+targets:
+- {id: WRECK, shape: ship, position_ned_m: [42, 9, 17.75], heading_deg: 55, roll_deg: 8}
+- {id: PART, shape: mesh, mesh_file: models/part.stl, mesh_fit: scale, mesh_scale: 0.001, position_ned_m: [20, 0, 19], echo_model: highlights}
+```
+
+- 内蔵目標には既定の寸法とターゲットストレングスがあり、どの項目も上書きできます。ターゲットストレングスは仮の値です。
+- `mesh_fit` が寸法を決めます。`length` は比率を維持し、`dimensions` は引き伸ばし、`scale` はファイルの 1 単位あたりのメートル数を使います。
+- `mesh_forward` と `mesh_up` はファイルの軸を指定します。多くの `.obj` ファイルは `y` が上です。
+- モデルの相対パスは設定ファイルが基準なので、シーンとモデルを入れたフォルダーごと移動できます。
+- 他の形式は先に `.obj` か `.stl` に変換してください。内蔵モデルの追加方法は
+  [models/README.md](src/fls_sim/core/geometry/models/README.md) にあります。
+
 ## ビーム形成アルゴリズム
 
 同じ ping を 28 種類のアルゴリズムで画像化できます。収束、シェーディング、FFT、サブバンドの各ビーム形成、コヒーレンス係数、DMAS、SLSC、

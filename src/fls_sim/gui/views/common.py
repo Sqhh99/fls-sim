@@ -6,6 +6,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ...core.api import split_loops
 from .. import theme
 
 
@@ -15,11 +16,15 @@ def closed(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return p[:, 1], p[:, 0]
 
 
-class Polygon(QtWidgets.QGraphicsPolygonItem):
-    """Filled polygon in plot coordinates."""
+class Polygon(QtWidgets.QGraphicsPathItem):
+    """Filled polygon in plot coordinates. A NaN between points starts another loop; loops inside loops are holes."""
 
     def __init__(self, x, y, *, fill: str, alpha: int, edge: str | None = None):
-        super().__init__(QtGui.QPolygonF([QtCore.QPointF(float(a), float(b)) for a, b in zip(x, y)]))
+        path = QtGui.QPainterPath()              # fills by the odd-even rule
+        for loop in split_loops(np.column_stack([x, y])):
+            path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(float(a), float(b)) for a, b in loop]))
+            path.closeSubpath()
+        super().__init__(path)
         c = QtGui.QColor(fill)
         c.setAlpha(alpha)
         self.setBrush(c)

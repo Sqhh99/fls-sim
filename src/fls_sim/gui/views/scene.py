@@ -129,14 +129,12 @@ class SceneView(QtWidgets.QWidget):
             w.addItem(text(f"{r:g} m", e0 + r * np.sin(az), n0 + r * np.cos(az), color=theme.MUTED, anchor=(0.5, 0.5)))
         for t in p.targets:
             if len(t.shadow_ne) > 2:
-                x, y = closed(t.shadow_ne)
-                shade = Polygon(x, y, fill=theme.SHADOW, alpha=150)
+                shade = Polygon(t.shadow_ne[:, 1], t.shadow_ne[:, 0], fill=theme.SHADOW, alpha=150)
                 shade.setToolTip(tr("Shadow of {id}", id=t.id))
                 w.addItem(shade)
         for t in p.targets:
             if len(t.footprint_ne) > 2:
-                x, y = closed(t.footprint_ne)
-                w.addItem(Polygon(x, y, fill=theme.TARGET, alpha=170, edge=theme.TARGET))
+                w.addItem(Polygon(t.footprint_ne[:, 1], t.footprint_ne[:, 0], fill=theme.TARGET, alpha=170, edge=theme.TARGET))
             n, e, _ = t.position_ned_m
             vn, ve, _ = t.velocity_ned_mps
             if vn or ve:                    # one second of travel per 0.2 s of arrow
@@ -165,8 +163,7 @@ class SceneView(QtWidgets.QWidget):
                     w.plot([0, b], [z0, floor], pen=theme.pen(theme.MUTED, 1, dash=True))
         for t in p.targets:
             if len(t.profile_rd) > 2:
-                q = np.concatenate([t.profile_rd, t.profile_rd[:1]])
-                w.addItem(Polygon(q[:, 0], q[:, 1], fill=theme.TARGET, alpha=170, edge=theme.TARGET))
+                w.addItem(Polygon(t.profile_rd[:, 0], t.profile_rd[:, 1], fill=theme.TARGET, alpha=170, edge=theme.TARGET))
             self._marker(w, t, t.ground_range_m, t.position_ned_m[2])
         w.addItem(pg.ScatterPlotItem([0], [z0], size=12, symbol="s", brush=pg.mkBrush(theme.SONAR),
                                      pen=theme.pen(theme.SURFACE)))

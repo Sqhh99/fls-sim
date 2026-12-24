@@ -13,7 +13,7 @@ import scipy.fft as sfft
 from .config.models import SimConfig
 from .geometry.array import ReceiveArray, element_gain, transmit_gain
 from .geometry.frames import ArrayPose, bearing_elevation_cone
-from .geometry.occlusion import Blocker, shadow_outline
+from .geometry.occlusion import Blocker, shadow_loops
 from .geometry.paths import solve_paths
 from .kernels import PingPlan, cpu_backend, make_kernel, resolve_backend
 from .physics.absorption import Medium
@@ -250,10 +250,10 @@ def target_truth(setup: PingSetup, index: int) -> TargetTruth:
     snr_out = output_snr_db(setup, amp, image_range, sin_img, loss_db) if np.any(amp) else float("-inf")
 
     hidden = any(bool(b.blocks(plan.tx_w, (p0 + v * t_b)[None])[0]) for b in setup.blockers if b.target_id != t.id)
-    outline = np.empty((0, 2))
+    loops = []
     own = next((b for b in setup.blockers if b.target_id == t.id), None)
     if own is not None and cfg.reverberation.shadow_mode != "off":
-        outline = shadow_outline(own, plan.tx_w, cfg.environment.water_depth_m, cfg.receiver.record_range_m)
+        loops = shadow_loops(own, plan.tx_w, cfg.environment.water_depth_m, cfg.receiver.record_range_m)
     return TargetTruth(
         id=t.id, name=t.name, position_ned_m=[float(q) for q in p0],
         slant_range_m=float(np.linalg.norm(p0 - pose.origin_w)), range_at_reflection_m=r, azimuth_deg=az,
@@ -262,7 +262,9 @@ def target_truth(setup: PingSetup, index: int) -> TargetTruth:
         doppler_range_shift_m=shift_s * c / 2, doppler_loss_db=loss_db, target_strength_db=t.target_strength_db,
         echo_level_db=level, element_snr_db=float(snr_el), output_snr_db=float(snr_out), occluded=hidden,
         in_record=bool(pa.tau.max() + plan.pulse.duration / eta <= setup.num_samples / plan.fs),
-        delays_s=[float(q) for q in pa.tau[:, 0]], shadow_outline_ne_m=outline.tolist())
+        delays_s=[float(q) for q in pa.tau[:, 0]], shadow_outline_ne_m=loops[0].tolist() if loops else [],
+        shadow_parts_ne_m=[q.tolist() for q in loops[1:]], shape=t.shape,
+        size_m=None if own is None else [float(q) for q in 2 * own.half], model=None if own is None else own.model)
 
 
 def ground_truth(setup: PingSetup) -> GroundTruth:

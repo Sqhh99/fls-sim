@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...core.api import ALGORITHMS, algorithms_using
+from ...core.api import ALGORITHMS, LIBRARY, algorithms_using
 from ..i18n import tr
 
 LABELS = {
@@ -43,6 +43,8 @@ LABELS = {
     "subspace_sources": "Echoes per point", "imap_iterations": "Iterations", "iaa_iterations": "Iterations",
     "sbl_iterations": "Iterations", "sbl_noise_db": "Assumed noise", "l1_weight": "Sparsity weight",
     "l1_iterations": "Iterations", "omp_sources": "Echoes per row",
+    "mesh_file": "Model file", "mesh_forward": "Forward axis", "mesh_up": "Up axis", "mesh_fit": "Size from",
+    "mesh_scale": "Meters per unit", "mesh_pivot": "Position marks",
 }
 
 CHOICES = {
@@ -55,6 +57,9 @@ CHOICES = {
     "auto": "Automatic", "torch": "PyTorch (GPU)", "numba": "Numba (CPU)", "numpy": "NumPy (CPU)",
     "first_order": "1 + 2v/c", "exact": "(c + v)/(c - v)", "hann": "Hann", "taylor": "Taylor",
     "hamming": "Hamming", "blackman": "Blackman", "chebyshev": "Chebyshev", **{a.key: a.name for a in ALGORITHMS.values()},
+    "mesh": "3D model file", "length": "Length, keep proportions", "dimensions": "Length, width and height",
+    "scale": "Units of the file", "center": "Center", "bottom": "Middle of the underside",
+    **{q: q.replace("-", "\u2212").upper() for q in ("x", "-x", "y", "-y", "z", "-z")}, **{t.key: t.name for t in LIBRARY.values()},
 }
 
 # Text shown when an optional number is switched off.
@@ -69,6 +74,8 @@ AXES = {
     "offset_array_m": ("Fwd", "Stbd", "Down"), "dimensions_m": ("Length", "Width", "Height"),
     "position_error_m_rms": ("Fwd", "Stbd", "Down"), "bandpass_hz": ("Low", "High"), "band_hz": ("Low", "High"),
 }
+
+_SOLIDS = {"sphere", "box", "cylinder", "mesh", *LIBRARY}
 
 # field path -> (controlling path, values for which the field matters)
 SHOW_WHEN = {
@@ -88,12 +95,16 @@ SHOW_WHEN = {
        for a in ALGORITHMS.values() for p in a.params},
     ("imaging", "beamformer", "shaded_sll_db"): (("imaging", "beamformer", "shaded_window"), {"taylor", "chebyshev"}),
     ("compute", "device"): (("compute", "backend"), {"torch"}),
-    ("target", "dimensions_m"): (("target", "shape"), {"sphere", "box", "cylinder"}),
-    ("target", "heading_deg"): (("target", "shape"), {"box", "cylinder"}),
+    ("target", "dimensions_m"): (("target", "shape"), _SOLIDS),
+    **{("target", k): (("target", "shape"), _SOLIDS - {"sphere"}) for k in ("heading_deg", "pitch_deg", "roll_deg")},
+    **{("target", f"mesh_{k}"): (("target", "shape"), {"mesh"}) for k in ("file", "forward", "up", "fit", "pivot")},
+    ("target", "mesh_scale"): (("target", "mesh_fit"), {"scale"}),
     ("target", "cylinder_axis"): (("target", "shape"), {"cylinder"}),
-    ("target", "echo_model"): (("target", "shape"), {"sphere", "box", "cylinder"}),
+    ("target", "echo_model"): (("target", "shape"), _SOLIDS),
     ("target", "num_highlights"): (("target", "echo_model"), {"highlights"}),
 }
+# field path -> values of other fields that together make the field pointless
+HIDE_WHEN = {("target", "dimensions_m"): {("target", "shape"): "mesh", ("target", "mesh_fit"): "scale"}}
 
 _UNITS = {"uPa": "μPa", "degC": "°C", "deg": "°", "m^2": "m²", "^2/Hz": "²/Hz"}
 
