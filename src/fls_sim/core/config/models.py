@@ -281,7 +281,7 @@ class ComputeConfig(_Model):
     doppler_model: Literal["first_order", "exact"] = Field(
         "first_order", description="first_order = 1 + 2v/c; exact = (c+v)/(c-v), both per scatterer and element"
     )
-    single_precision_accumulation: bool = Field(False, description="Accumulate in complex64 (saves GPU memory)")
+    single_precision_accumulation: bool = Field(False, description="Accumulate in complex64 (half the memory for the echo spectra)")
 
 
 BeamformerMethod = Literal[

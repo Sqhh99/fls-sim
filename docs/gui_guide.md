@@ -32,7 +32,7 @@ The interface follows the language of your system. To change it, use the **Langu
 | Verify | Matched filter, focused beamforming and measurement of every target; simulates first if needed |
 | Compare | Images the same ping with every ticked algorithm; simulates first if needed |
 | Golden reference checks | Tests your array, pulse, water and receiver against theory with one ideal target; takes a minute or more |
-| Cancel (Esc) | Stops the running task; earlier results stay |
+| Cancel (Esc) | Stops the running task within about a second; earlier results and finished images stay |
 | Export | Writes `.mat` or `.bin`, as volts or ADC codes, in either byte order |
 
 File, Export MATLAB code writes all beamforming algorithms as `.m` files, with the data of the last ping if there is one.
@@ -86,4 +86,6 @@ calculates only the images that are out of date. Every image shows the same ping
 
 - *Results are from an earlier configuration* means you edited the scene after the last run.
 - A failed task leaves earlier results on screen and writes the full error to the log.
-- With too little memory, lower **Compute and run, Memory limit**, or shorten the recorded range.
+- With too little memory, shorten the recorded range, use fewer elements, or switch on **Compute and run, Single precision
+  sums**. **Memory limit** bounds the batches of scatterers.
+- Closing the window cancels whatever is running. The program ends after three seconds at the latest.

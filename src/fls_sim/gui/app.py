@@ -18,11 +18,15 @@ from . import i18n, theme
 from .main_window import MainWindow
 
 
+CLOSE_TESTS = ("start", "run", "compare")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fls-sim-gui", description="Desktop interface of the FLS simulator")
     p.add_argument("config", nargs="?", help=f"configuration file, or a built-in scenario ({', '.join(PRESETS)})")
     p.add_argument("--lang", choices=list(i18n.LANGUAGES), help="interface language for this session")
-    p.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)    # used on packaged builds
+    # Used on packaged builds: verify one ping and quit, or close the window in the middle of something.
+    p.add_argument("--smoke-test", nargs="?", const="verify", choices=("verify", *CLOSE_TESTS), help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     cfg = path = None
     if args.config:
@@ -44,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setWindowIcon(QtGui.QIcon(str(Path(__file__).parent / "assets" / "icon.png")))
     theme.apply(app)
     window = MainWindow(cfg, path, settings=settings)
+    window.closed.connect(app.exit)            # even if a message or another window is still open
 
     problems = []
 
@@ -56,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sys.excepthook = report
     window.show()
-    code = _smoke_test(app, window, problems) if args.smoke_test else app.exec()
+    code = app.exec() if not args.smoke_test else _smoke_test(app, window, problems) if args.smoke_test == "verify" else \
+        _close_test(app, window, problems, args.smoke_test)
     settings.sync()
     return code
 
@@ -74,13 +80,42 @@ def _smoke_test(app, window, problems: list[str]) -> int:
     return 0 if outcome == ["done"] and drawn and not problems else 1
 
 
+def _close_test(app, window, problems: list[str], state: str) -> int:
+    """Close the window while the kernels are prepared, during a simulation or during a slow comparison."""
+    def close() -> None:
+        if sys.stdout is not None:
+            print("closing", flush=True)           # the caller measures the time from here to the end of the process
+        window.close()
+
+    def progress(e) -> None:
+        if state == "run" or e.message.startswith("beamforming"):
+            window.runner.progress.disconnect(progress)
+            QTimer.singleShot(500, close)
+
+    if state == "start":
+        QTimer.singleShot(200, close)
+    else:
+        window.runner.progress.connect(progress)
+        window.compare_view.set_checked(["mvdr", "esprit", "iaa", "sbl", "l1"])
+        QTimer.singleShot(0, window.run if state == "run" else window.compare)
+    QTimer.singleShot(120_000, lambda: app.exit(1))
+    return app.exec() or int(bool(problems))
+
+
 def run() -> None:
     """Run the interface as a program of its own.
 
-    The process ends without tearing down Python. At that point the window is closed, its threads have ended and the
-    settings are saved, while deleting the plot items in arbitrary order crashes now and then.
+    The process ends without tearing down Python. At that point the window is closed and the settings are saved, while
+    deleting the plot items in arbitrary order crashes now and then. It also ends threads that were given up when the
+    window closed, which Python would wait for, so the program never stays behind without a window.
     """
-    code = main()
+    try:
+        code = main()
+    except SystemExit as exc:                        # from the command line parser
+        code = exc.code if isinstance(exc.code, int) else 1 if exc.code else 0
+    except BaseException:
+        traceback.print_exc()
+        code = 1
     for stream in (sys.stdout, sys.stderr):          # both are None in a windowed program
         if stream is not None:
             stream.flush()

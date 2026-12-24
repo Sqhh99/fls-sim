@@ -9,6 +9,7 @@ import numpy as np
 import scipy.fft as sfft
 from scipy.signal import CZT
 
+from ..progress import Check, never
 from ..receiver.frontend import bandpass_response, ddc_filter, volts_per_upa
 from ..results import PingResult
 from ..verify.theory import spectral_window
@@ -44,10 +45,12 @@ class Compressed:
         n = sfft.next_fast_len(int(math.ceil(oversample * 0.5 * (self.offsets[-1] - self.offsets[0]) / df)))
         buf = np.zeros((self.spec.shape[0], n), np.complex64)
         buf[:, k % n] = self.spec * np.exp(2j * np.pi * self.offsets * self.half_pulse).astype(np.complex64)
-        return sfft.ifft(buf, axis=1, workers=-1, overwrite_x=True) * n, n * df
+        z = sfft.ifft(buf, axis=1, workers=-1, overwrite_x=True)
+        z *= n
+        return z, n * df
 
 
-def pressure_spectrum(ping: PingResult, cfg, source: str = "adc") -> tuple[np.ndarray, np.ndarray, float]:
+def pressure_spectrum(ping: PingResult, cfg, source: str = "adc", check: Check = never) -> tuple[np.ndarray, np.ndarray, float]:
     """Analytic pressure spectrum (M, F) in uPa s near the pulse band, offsets and reference frequency.
 
     Undoes the TVG, the bandpass filter and the hydrophone sensitivity, all of which are known.
@@ -64,6 +67,7 @@ def pressure_spectrum(ping: PingResult, cfg, source: str = "adc") -> tuple[np.nd
         offsets, f_ref = k * fs / n, k_ref * fs / n
         out = np.empty((ping.num_elements, k.size), np.complex64)
         for i in range(0, ping.num_elements, 16):
+            check()
             v = ping.volts(slice(i, i + 16)) * gain
             out[i:i + 16] = sfft.rfft(v, n, axis=1, workers=-1)[:, k_ref + k] * (2 / fs)
         chain = bandpass_response(cfg.receiver, fs, f_ref + offsets)
@@ -77,6 +81,7 @@ def pressure_spectrum(ping: PingResult, cfg, source: str = "adc") -> tuple[np.nd
         offsets, f_ref = k * fs / n, cfg.waveform.center_frequency_hz
         out = np.empty((ping.num_elements, k.size), np.complex64)
         for i in range(0, ping.num_elements, 16):
+            check()
             v = ping.iq[i:i + 16] * gain[::d]
             out[i:i + 16] = sfft.fft(v, n, axis=1, workers=-1)[:, k % n] / fs
         h = ddc_filter(ping.fs, fs)
@@ -90,10 +95,10 @@ def pressure_spectrum(ping: PingResult, cfg, source: str = "adc") -> tuple[np.nd
     return out, offsets, f_ref
 
 
-def compress(ping: PingResult, cfg, source: str = "adc") -> Compressed:
+def compress(ping: PingResult, cfg, source: str = "adc", check: Check = never) -> Compressed:
     """Matched filter normalized to unit gain for the transmitted pulse."""
     pulse = Pulse.from_config(cfg.waveform)
-    y, offsets, f_ref = pressure_spectrum(ping, cfg, source)
+    y, offsets, f_ref = pressure_spectrum(ping, cfg, source, check)
     df = offsets[1] - offsets[0]
     ref = pulse.spectrum(f_ref + offsets)
     win = spectral_window(cfg.imaging, pulse, f_ref + offsets)

@@ -7,6 +7,7 @@ from typing import Callable
 import numpy as np
 
 from ..processing.matched_filter import Compressed
+from ..progress import Check, never
 from ..verify.theory import image_delays
 from .rows import range_zones, zone_center
 
@@ -20,8 +21,19 @@ def is_even_line(positions_a: np.ndarray, tolerance: float = 0.01) -> bool:
     return bool(np.abs(np.diff(y) - d).max() <= tolerance * d and np.abs(positions_a[:, [0, 2]]).max() <= tolerance * d)
 
 
-def _sample(comp: Compressed, beams: np.ndarray, r: np.ndarray, c: float) -> np.ndarray:
-    """Beam spectra (frequencies, beams) as image columns at the two-way times 2 r / c."""
+_BEAMS = 32            # beams that go back to time samples at once
+
+
+def _sample(comp: Compressed, beams: np.ndarray, r: np.ndarray, c: float, check: Check) -> np.ndarray:
+    """Beam spectra (frequencies, beams) as image columns (ranges, beams) at the two-way times 2 r / c."""
+    out = np.empty((r.size, beams.shape[1]), np.complex64)
+    for i in range(0, beams.shape[1], _BEAMS):
+        check()
+        out[:, i:i + _BEAMS] = _sample_some(comp, beams[:, i:i + _BEAMS], r, c)
+    return out
+
+
+def _sample_some(comp: Compressed, beams: np.ndarray, r: np.ndarray, c: float) -> np.ndarray:
     z, rate = Compressed(beams.T.astype(np.complex64), comp.offsets, comp.f_ref, comp.half_pulse).full()
     t = 2 * r / c
     x = t * rate
@@ -32,7 +44,7 @@ def _sample(comp: Compressed, beams: np.ndarray, r: np.ndarray, c: float) -> np.
 
 
 def far_field_fft(comp: Compressed, positions_a: np.ndarray, weights: np.ndarray, r: np.ndarray, u: np.ndarray, c: float, *,
-                  wideband: bool, padding: int) -> np.ndarray:
+                  wideband: bool, padding: int, check: Check = never) -> np.ndarray:
     """Plane-wave beams from a zero-padded spatial FFT of every frequency bin."""
     if not is_even_line(positions_a):
         raise ValueError("the FFT beamformer needs evenly spaced elements on a line")
@@ -51,13 +63,16 @@ def far_field_fft(comp: Compressed, positions_a: np.ndarray, weights: np.ndarray
         # Phase of the array center, which makes neighboring bins safe to interpolate.
         return spec[bins % n, cols] * np.exp(1j * np.pi * (m - 1) / n * bins)
 
+    check()
     beams = at(low) * (1 - part) + at(low + 1) * part
+    check()
     beams *= np.exp(-2j * np.pi * mid / c * np.outer(u, f))
-    return _sample(comp, beams.T, r, c)
+    return _sample(comp, beams.T, r, c, check)
 
 
 def subband(comp: Compressed, positions_a: np.ndarray, tx_a: np.ndarray, weights: np.ndarray, r: np.ndarray, u: np.ndarray,
-            c: float, *, bands: int, zones: int, tick: Callable[[float], None] = lambda f: None) -> np.ndarray:
+            c: float, *, bands: int, zones: int, tick: Callable[[float], None] = lambda f: None,
+            check: Check = never) -> np.ndarray:
     """Phase steering per subband with a separate focus in every range zone."""
     out = np.zeros((r.size, u.size), np.complex64)
     edges = range_zones(r[0], r[-1], zones)
@@ -69,10 +84,11 @@ def subband(comp: Compressed, positions_a: np.ndarray, tx_a: np.ndarray, weights
         lag = image_delays(positions_a, tx_a, np.full(u.shape, focus), u, c) - 2 * focus / c     # (M, U)
         beams = np.empty((comp.offsets.size, u.size), np.complex64)
         for idx in pieces:
+            check()
             f = comp.f_ref + comp.offsets[idx].mean()
             beams[idx] = comp.spec[:, idx].T @ (weights[:, None] * np.exp(2j * np.pi * f * lag)).astype(np.complex64)
         sel = index == i
-        out[sel] = _sample(comp, beams, r[sel], c)
+        out[sel] = _sample(comp, beams, r[sel], c, check)
     return out
 
 

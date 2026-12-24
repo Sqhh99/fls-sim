@@ -39,10 +39,11 @@ def form_image(ping: PingResult, cfg: SimConfig, *, source: str = "adc", progres
 
 def form_images(ping: PingResult, cfg: SimConfig, methods: Iterable[str], *, source: str = "adc",
                 progress: ProgressFn | None = None, cancel: CancelToken | None = None, setup: PingSetup | None = None,
-                on_image: Callable[[SonarImage], None] | None = None) -> list[SonarImage]:
+                on_image: Callable[[SonarImage], None] | None = None, keep: bool = True) -> list[SonarImage]:
     """One image per algorithm from the same ping, on the same grid and with the parameters in ``cfg``.
 
-    ``on_image`` receives every image as soon as it is ready.
+    ``on_image`` receives every image as soon as it is ready. With ``keep`` False that is the only way to get them, and
+    the list stays empty, so that not all images have to be in memory at once.
     """
     methods = list(methods)
     unknown = [m for m in methods if m not in ALGORITHMS]
@@ -56,19 +57,25 @@ def form_images(ping: PingResult, cfg: SimConfig, methods: Iterable[str], *, sou
     if setup.array.positions_a.shape[0] < 2 and any(m != "das" for m in methods):
         raise ValueError("beamformers other than delay-and-sum need at least 2 elements")
     report.update("matched filter", 0.0, "matched filter")
-    comp = compress(ping, cfg, source)
-    samples = comp.full()
-    out = []
-    for m in methods:
+    comp = compress(ping, cfg, source, report.check)
+    samples, out = None, []
+    for i, m in enumerate(methods):
         name = ALGORITHMS[m].name
         report.update(m, 0.0, f"beamforming: {name}")
+        if samples is None and ALGORITHMS[m].needs_samples:
+            samples = comp.full()
         start = time.perf_counter()
         im = cfg.imaging.model_copy(update={"beamformer": cfg.imaging.beamformer.model_copy(update={"method": m})})
-        data = beamform_image(setup, comp, im, r, u, samples=samples,
+        data = beamform_image(setup, comp, im, r, u, samples=samples, check=report.check,
                               tick=lambda f, m=m, name=name: report.update(m, f, f"beamforming: {name}"))
-        out.append(SonarImage(np.asarray(data, np.complex64), r, u, m, ALGORITHMS[m].quantity, time.perf_counter() - start))
+        image = SonarImage(np.asarray(data, np.complex64), r, u, m, ALGORITHMS[m].quantity, time.perf_counter() - start)
+        if not any(ALGORITHMS[q].needs_samples for q in methods[i + 1:]):
+            samples = None
+        report.check()
+        if keep:
+            out.append(image)
         if on_image is not None:
-            on_image(out[-1])
+            on_image(image)
     report.update(methods[-1] if methods else "matched filter", 1.0, "done")
     return out
 

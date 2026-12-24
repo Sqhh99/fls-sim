@@ -8,6 +8,7 @@ import numpy as np
 
 from ..config.models import NoiseFieldConfig
 from ..physics.sonar_equation import db_to_pow
+from ..progress import Check, never
 
 COHERENCE_BANDS = 32
 
@@ -38,7 +39,8 @@ def matrix_root(gamma: np.ndarray) -> np.ndarray:
 
 
 def add_noise(spectrum: np.ndarray, cfg: NoiseFieldConfig, density_db: Callable[[np.ndarray], np.ndarray], *, fs: float,
-              n: int, positions_m: np.ndarray, c: float, excess_db: np.ndarray, rng: np.random.Generator) -> None:
+              n: int, positions_m: np.ndarray, c: float, excess_db: np.ndarray, rng: np.random.Generator,
+              check: Check = never) -> None:
     """Add noise to one-sided DFTs (M, n//2 + 1) in place. ``density_db`` is in dB re 1 uPa^2/Hz, one-sided."""
     f = np.fft.rfftfreq(n, 1 / fs)
     band = np.flatnonzero((f >= max(cfg.band_hz[0], fs / n)) & (f <= cfg.band_hz[1]) & (f < fs / 2))
@@ -46,6 +48,7 @@ def add_noise(spectrum: np.ndarray, cfg: NoiseFieldConfig, density_db: Callable[
     m = spectrum.shape[0]
     pieces = np.array_split(band, COHERENCE_BANDS if cfg.coherence == "isotropic" else 4)
     for idx in pieces:
+        check()
         if idx.size == 0:
             continue
         w = rng.standard_normal((2, m, idx.size))

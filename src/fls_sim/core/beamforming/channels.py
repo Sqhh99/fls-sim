@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..progress import Check, never
+
 _TINY = 1e-30
 
 
@@ -32,7 +34,8 @@ def moving_mean(a: np.ndarray, half: int) -> np.ndarray:
         total[:-k] += a[k:]
         count[k:] += 1
         count[:-k] += 1
-    return total / count.reshape(-1, *[1] * (a.ndim - 1))
+    total /= count.reshape(-1, *[1] * (a.ndim - 1))
+    return total
 
 
 # --------------------------------------------------------------------------- weights from the coherence of the elements
@@ -114,13 +117,14 @@ def pdas(x: np.ndarray, p: float) -> np.ndarray:
     return y * np.abs(y) ** (p - 1)
 
 
-def slsc(x: np.ndarray, max_lag: int, kernel: int) -> np.ndarray:
+def slsc(x: np.ndarray, max_lag: int, kernel: int, check: Check = never) -> np.ndarray:
     """Mean normalized correlation at lags 1..max_lag, not below 0 (Lediju et al. 2011). Between 0 and 1, not a level."""
     m = x.shape[1]
     lags = min(max_lag, m - 1)
     e = moving_mean(power(x), kernel)
     out = np.zeros(x.shape[0])
     for lag in range(1, lags + 1):
+        check()
         c = moving_mean((x[:, :-lag] * x[:, lag:].conj()).real, kernel)
         out += _ratio(c, np.sqrt(e[:, :-lag] * e[:, lag:])).mean(1)
     return np.maximum(out / lags, 0.0)
@@ -136,13 +140,14 @@ def null_subtraction(x: np.ndarray, offset: float) -> np.ndarray:
 
 # --------------------------------------------------------------------------- estimates from variances and fixed windows
 
-def imap(x: np.ndarray, iterations: int) -> np.ndarray:
+def imap(x: np.ndarray, iterations: int, check: Check = never) -> np.ndarray:
     """Iterative maximum a posteriori beamformer (Chernyakova et al. 2019)."""
     m = x.shape[1]
     total = x.sum(1)
     y = total / m
     energy = power(x).mean(1)
     for _ in range(iterations):
+        check()
         signal = power(y)
         noise = np.maximum(energy - 2 * (y.conj() * total).real / m + signal, 0.0)     # mean |x - y|^2
         y = total * _ratio(signal, noise + m * signal)

@@ -20,6 +20,7 @@ from .common import caption
 MODES = ("Waveform", "Spectrum", "Spectrogram")
 LAYOUTS = {"1 \u00d7 1": 1, "2 \u00d7 2": 2, "4 \u00d7 4": 4}
 SPECTROGRAM_RANGE_DB = 70.0
+CACHED_PANELS = 64               # four pages of the largest grid
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,7 @@ class WaveformView(QtWidgets.QWidget):
             self.results = results          # an image was added; the raw data is the same
             return
         self.results = results
-        self._cache.clear()
+        self._cache = {}                    # a new one, because a job may still fill the old one
         if results is not None:
             self.first.setMaximum(results.ping.num_elements - 1)
         self.refresh()
@@ -150,6 +151,8 @@ class WaveformView(QtWidgets.QWidget):
                 if key not in cache:
                     cache[key] = analyze(ping, ch, mode, raw)
                 out.append(cache[key])
+            for old in list(cache)[:-CACHED_PANELS]:
+                del cache[old]
             return mode, out
 
         self.job.submit(work)

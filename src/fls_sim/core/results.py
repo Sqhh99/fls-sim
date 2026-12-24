@@ -101,7 +101,7 @@ class PingResult:
 
 @dataclass(frozen=True)
 class SonarImage:
-    data: np.ndarray                # (ranges, beams) complex64, peak pressure in uPa referred to one element
+    data: np.ndarray                # (ranges, beams) complex64 or its magnitude, peak pressure in uPa referred to one element
     range_m: np.ndarray
     sin_bearing: np.ndarray
     method: str = "das"

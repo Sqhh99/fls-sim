@@ -11,6 +11,9 @@ from PySide6.QtCore import QObject, QRunnable, QThread, QThreadPool, Signal, Slo
 from ..core.api import CancelToken, ProgressEvent, SimulationCancelled
 
 MAX_UPDATES_PER_SECOND = 20
+# Threads and pools that did not end in time when the window closed. Qt would wait for them, or abort the program, if
+# they were deleted, so they stay here until the process ends.
+_abandoned: list[object] = []
 
 
 class _Task(QObject):
@@ -57,6 +60,7 @@ class TaskRunner(QObject):
         self._task: _Task | None = None
         self._token: CancelToken | None = None
         self._name = ""
+        self._closed = False
         self.started_at = 0.0
 
     @property
@@ -64,12 +68,17 @@ class TaskRunner(QObject):
         return self._thread is not None
 
     @property
+    def cancelling(self) -> bool:
+        """True from the request to cancel until the task has ended."""
+        return self._token is not None and self._token.cancelled
+
+    @property
     def name(self) -> str:
         return self._name
 
     def start(self, name: str, fn: Callable[..., Any]) -> bool:
         """Call ``fn(progress=..., cancel=...)`` in the background. Returns False if a task is running."""
-        if self.busy:
+        if self.busy or self._closed:
             return False
         self._name, self._token = name, CancelToken()
         self._thread, self._task = QThread(), _Task(fn, self._token)
@@ -88,18 +97,25 @@ class TaskRunner(QObject):
 
     @Slot(str, object, str)
     def _ended(self, outcome: str, result: object, trace: str) -> None:
+        if self._closed:                  # sent before the window closed
+            return
         self._thread.quit()
         self._thread.wait()
         self._thread = self._task = self._token = None
         self.finished.emit(self._name, outcome, result, trace)
 
-    def shutdown(self) -> None:
-        """Cancel and wait, for closing the window."""
-        if self.busy:
-            self.cancel()
-            self._thread.quit()
-            self._thread.wait()
-            self._thread = self._task = None
+    def shutdown(self, ms: int) -> bool:
+        """Cancel, wait up to ``ms`` and accept no more tasks, for closing the window. False if the task still runs."""
+        self._closed = True
+        if not self.busy:
+            return True
+        self.cancel()
+        self._thread.quit()
+        ended = self._thread.wait(ms)
+        if not ended:
+            _abandoned.append((self._thread, self._task))
+        self._thread = self._task = self._token = None
+        return ended
 
 
 class _Job(QRunnable):
@@ -132,9 +148,12 @@ class LatestJob(QObject):
         self.latest = 0
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
+        self._closed = False
         self._ready.connect(self._deliver)
 
     def submit(self, fn: Callable[[], Any]) -> None:
+        if self._closed:
+            return
         self.latest += 1
         self._pool.start(_Job(self, self.latest, fn))
 
@@ -147,5 +166,17 @@ class LatestJob(QObject):
         else:
             self.done.emit(result)
 
-    def wait(self, ms: int = 5000) -> None:
-        self._pool.waitForDone(ms)
+    def close(self) -> None:
+        """Drop waiting jobs and later results, and accept no more jobs. Does not wait."""
+        self._closed = True
+        self.latest += 1
+        self._pool.clear()
+
+    def shutdown(self, ms: int) -> bool:
+        """Close and wait up to ``ms`` for the running job. False if it still runs."""
+        self.close()
+        ended = self._pool.waitForDone(ms)
+        if not ended:
+            self._pool.setParent(None)        # deleting the pool with the window would wait for the job
+            _abandoned.append(self._pool)
+        return ended

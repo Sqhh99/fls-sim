@@ -183,7 +183,7 @@ def cmd_compare(args, token) -> int:
                      "bearing_width_deg": m.bearing_width_deg, "sidelobe_db": m.sidelobe_db, "contrast_db": m.contrast_db,
                      "shadow_db": m.shadow_db} for m in measure_image(image, ping.truth, cfg, setup))
 
-    form_images(ping, cfg, methods, progress=bar, cancel=token, on_image=on_image, setup=setup)
+    form_images(ping, cfg, methods, progress=bar, cancel=token, on_image=on_image, setup=setup, keep=False)
     bar.end()
     if not rows:
         print("no target is visible in the image")

@@ -226,6 +226,7 @@ class ImagingView(QtWidgets.QWidget):
         self.empty.setText(tr("Press Verify to form the sonar image of this ping and measure its targets.") if results else
                            tr("Press Verify to simulate a ping, form its sonar image and compare it with ground truth."))
         self.stack.setCurrentIndex(0)
+        self.image.clear()                     # the plot would keep the data of the old image
         self.controls.setEnabled(has)
         self._fill_table()
         if has:

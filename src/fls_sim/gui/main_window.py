@@ -8,10 +8,10 @@ from pathlib import Path
 
 import psutil
 from PySide6 import QtCore, QtGui, QtWidgets
-from PySide6.QtCore import QSettings, Qt, QTimer, Slot
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal, Slot
 
 from .. import __version__
-from ..core.api import ALGORITHMS, ConfigError, SimConfig, export, load_config, save_config, warm_up
+from ..core.api import ALGORITHMS, CancelToken, ConfigError, SimConfig, export, load_config, save_config, warm_up
 from ..core.config.presets import PRESETS
 from . import tasks
 from .dialogs import ExportDialog
@@ -27,6 +27,7 @@ from .workers import LatestJob, TaskRunner
 
 RUN, VERIFY, GOLDEN, EXPORT = "Simulation", "Verification", "Golden reference checks", "Export"
 COMPARE, MATLAB = "Comparison", "MATLAB export"
+CLOSE_LIMIT_S = 3.0        # longest wait for background work when the window closes
 
 
 def _config_filter() -> str:
@@ -34,6 +35,9 @@ def _config_filter() -> str:
 
 
 class MainWindow(QtWidgets.QMainWindow):
+    closed = Signal()                 # the window is gone and the background work has ended or was given up
+    _compared = Signal(object)        # tasks.Compared, emitted by the worker
+
     def __init__(self, cfg: SimConfig | None = None, path: Path | None = None, *, settings: QSettings | None = None,
                  warm: bool = True):
         super().__init__()
@@ -42,6 +46,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.path = path
         self._saved = self.state.cfg
         self.runner = TaskRunner(self)
+        self._closed = False
         self._process = psutil.Process()
         self.resize(1380, 880)
         self.setMinimumSize(980, 620)
@@ -88,6 +93,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.compare_view.matlabRequested.connect(self.export_matlab)
         self.compare_view.parameterEdited.connect(self.panel.set_value)
         self.compare_view.imageReady.connect(lambda q: self.scene3d.add_image(q.cfg, q.ping, q.image, q.display))
+        self._compared.connect(self._image_ready)
         self.state.configChanged.connect(self._config_changed)
         self.state.resultsChanged.connect(self._refresh_actions)
         self.state.staleChanged.connect(self.stale.setVisible)
@@ -105,9 +111,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.warmer = LatestJob(self)
         self.warmer.done.connect(self._warmed)
+        self._stop_warming = CancelToken()
         if warm:
             self.log(tr("Preparing the simulation kernels in the background. The first start on a machine takes longer."))
-            self.warmer.submit(warm_up)
+            self.warmer.submit(partial(warm_up, self._stop_warming))
 
     # ------------------------------------------------------------------ construction
 
@@ -135,7 +142,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "Write the algorithms as MATLAB files together with the data of this ping"))
         self.act_golden = self._action(tr("Golden reference checks"), self.golden, "Ctrl+F6",
                                        tr("Test this array and pulse against theory; takes a minute or more"))
-        self.act_cancel = self._action(tr("Cancel"), self.runner.cancel, "Esc", tr("Stop the running task"))
+        self.act_cancel = self._action(tr("Cancel"), self.cancel, "Esc", tr("Stop the running task"))
         self.act_export = self._action(tr("Export"), self.export, "Ctrl+E", tr("Write raw data and ground truth"))
         self.act_quit = self._action(tr("Quit"), self.close, key.Quit)
 
@@ -243,7 +250,7 @@ class MainWindow(QtWidgets.QMainWindow):
             a.setEnabled(ok and not busy)
         self.act_save.setEnabled(ok)
         self.act_save_as.setEnabled(ok)
-        self.act_cancel.setEnabled(busy)
+        self.act_cancel.setEnabled(busy and not self.runner.cancelling)
         self.act_export.setEnabled(self.state.results is not None and not busy)
 
     @Slot(object)
@@ -274,11 +281,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.runner.start(VERIFY, partial(tasks.closed_loop, self.state.cfg, self._usable_ping()))
 
     def _usable_ping(self):
-        """The last ping, if only imaging settings changed since."""
-        cfg, old = self.state.cfg, self.state.results
-        same_signal = old is not None and old.cfg.model_dump(exclude={"imaging", "output", "name"}) == \
-            cfg.model_dump(exclude={"imaging", "output", "name"})
-        return old.ping if same_signal else None
+        """The last ping, if only imaging settings changed since.
+
+        A cancelled comparison leaves a newer ping than the last results, which its finished images belong to.
+        """
+        def signal(cfg: SimConfig) -> dict:
+            return cfg.model_dump(exclude={"imaging", "output", "name"})
+
+        wanted = signal(self.state.cfg)
+        return next((r.ping for r in (self.state.results, self.compare_view.source) if r and signal(r.cfg) == wanted), None)
+
+    def cancel(self) -> None:
+        """Ask the running task to stop. It ends at its next check, usually within a fraction of a second."""
+        if self.runner.busy and not self.runner.cancelling:
+            self.runner.cancel()
+            self.stage.setText(tr("{name}: cancelling...", name=tr(self.runner.name)))
+            self._refresh_actions()
 
     def compare(self) -> None:
         self.panel.commit()
@@ -293,7 +311,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if not methods:
             self.log(tr("Every ticked algorithm already has an image for these settings."))
             return
-        self.runner.start(COMPARE, partial(tasks.compare, cfg, ping, methods, view.imageReady.emit))
+        self.runner.start(COMPARE, partial(tasks.compare, cfg, ping, methods, self._compared.emit))
+
+    @Slot(object)
+    def _image_ready(self, item: tasks.Compared) -> None:
+        if self.runner.busy and not self.runner.cancelling:       # not an image that was on its way during a cancel
+            self.compare_view.imageReady.emit(item)
 
     def export_matlab(self) -> None:
         self.panel.commit()
@@ -341,7 +364,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     @Slot(object)
     def _task_progress(self, e) -> None:
-        if self.runner.busy:
+        if self.runner.busy and not self.runner.cancelling:
             self.progress.setValue(int(1000 * e.fraction))
             self.stage.setText(f"{tr(self.runner.name)}: {tr_message(e.message)} ({100 * e.fraction:.0f}%)")
 
@@ -356,6 +379,8 @@ class MainWindow(QtWidgets.QMainWindow):
                             "failed": tr("{name} failed", name=shown)}[outcome])
         if outcome == "cancelled":
             self.log(tr("{name} cancelled after {took:.1f} s. Earlier results are unchanged.", name=shown, took=took))
+            if name == COMPARE and self.state.results is None and self.compare_view.source is not None:
+                self.state.set_results(self.compare_view.source)       # finished images came with the first ping
         elif outcome == "failed":
             message = tr_message(str(result))
             self.log(tr("{name} failed: {message}", name=shown, message=message))
@@ -492,15 +517,34 @@ class MainWindow(QtWidgets.QMainWindow):
         return True
 
     def closeEvent(self, e: QtGui.QCloseEvent) -> None:
+        if self._closed:
+            e.accept()
+            return
         if not self._may_discard():
             e.ignore()
             return
+        self._closed = True
         self.settings.setValue("layout/geometry", self.saveGeometry())
         self.settings.setValue("layout/sides", self.sides.saveState())
         self.settings.setValue("layout/stack", self.stack.saveState())
-        self.clock.stop()
-        self.hide()                  # a first-start compilation may still need a moment to end
-        self.runner.shutdown()
-        for job in (self.scene.job, self.scene3d.job, self.waveforms.job, self.imaging.job, self.warmer):
-            job.wait(60_000)
+        self.settings.sync()
+        self.hide()
+        self._stop_background()
         e.accept()
+        self.closed.emit()
+
+    def _stop_background(self) -> bool:
+        """Cancel everything and wait for it, but never longer than ``CLOSE_LIMIT_S`` in total.
+
+        Only a compilation of the kernels on the first start can take longer. It holds nothing that has to be saved, so
+        the process may end without it. Returns False in that case.
+        """
+        end = time.monotonic() + CLOSE_LIMIT_S
+        self.clock.stop()
+        self.scene.timer.stop()
+        self._stop_warming.cancel()
+        self.runner.cancel()
+        jobs = (self.scene.job, self.scene3d.job, self.waveforms.job, self.imaging.job, self.warmer)
+        for job in jobs:
+            job.close()
+        return all([q.shutdown(max(0, int(1000 * (end - time.monotonic())))) for q in (self.runner, *jobs)])

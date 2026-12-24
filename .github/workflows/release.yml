@@ -83,6 +83,20 @@ jobs:
             "$bin/fls-sim-gui" golden_reference --lang $lang --smoke-test
             echo "interface in $lang: ok"
           done
+      - name: Close the packed interface while it works
+        timeout-minutes: 5          # a process that stays behind would never return
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cd check
+          if [ "$RUNNER_OS" = macOS ]; then bin="FLS Simulator.app/Contents/MacOS"; else bin="FLS Simulator"; fi
+          for state in start run compare; do
+            "$bin/fls-sim-gui" shadow_demo --smoke-test $state
+            if [ "$RUNNER_OS" = macOS ]; then left=$(pgrep -x fls-sim-gui || true)
+            else left=$(tasklist //FI "IMAGENAME eq fls-sim-gui.exe" //NH | grep -i fls-sim-gui || true); fi
+            if [ -n "$left" ]; then echo "::error::still running after $state: $left"; exit 1; fi
+            echo "closed during $state: ok"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import get_args
 
 import numpy as np
 import pytest
 from scipy.signal import windows
 
-from fls_sim.core.beamforming import adaptive as ad, channels as ch, rows, spectral
+from fls_sim.core.beamforming import adaptive as ad, channels as ch, image as image_module, rows, spectral
 from fls_sim.core.beamforming.focus import Focuser
 from fls_sim.core.beamforming.registry import ALGORITHMS, algorithms_using
 from fls_sim.core.config import SimConfig
@@ -545,3 +548,103 @@ def test_tiny_arrays_and_images_work():
         if m == 1:
             with pytest.raises(ValueError, match="at least 2 elements"):
                 form_images(simulate(cfg), cfg, ["mvdr"])
+
+
+# --------------------------------------------------------------------------- memory and cancelling
+
+def test_pieces_of_work_do_not_change_the_image(single, monkeypatch):
+    """The blocks that bound the memory of a thread overlap where a method averages over ranges."""
+    _, ping, _ = single
+    cfg = scene([U0], range_average=3, slsc_kernel=4)
+    cfg.imaging.max_range_m = 43.0                               # more ranges than fit into one piece
+    methods = ["cf", "slsc", "mvdr", "apes", "iaa", "sbl"]
+    want = form_images(ping, cfg, methods)
+    assert want[0].range_m.size > 300
+    monkeypatch.setattr(image_module, "_SAMPLE_BYTES", 1)
+    monkeypatch.setattr(ad, "_MATRIX_BYTES", 1)
+    monkeypatch.setattr(rows, "_MATRIX_BYTES", 5e5)
+    for a, b in zip(want, form_images(ping, cfg, methods)):
+        np.testing.assert_allclose(b.data, a.data, atol=1e-6 * np.abs(a.data).max(), err_msg=a.method)
+
+
+def test_samples_exist_only_while_a_method_needs_them(single, monkeypatch):
+    from fls_sim.core.processing import imaging
+
+    cfg, ping, images = single
+    seen = []
+
+    def spy(*args, samples, **more):
+        seen.append(samples is not None)
+        return image_module.beamform_image(*args, samples=samples, **more)
+
+    monkeypatch.setattr(imaging, "beamform_image", spy)
+    got = []
+    assert form_images(ping, cfg, ["fft", "das", "subband"], on_image=got.append, keep=False) == []
+    assert seen == [False, True, False]
+    for im in got:
+        assert np.array_equal(im.data, images[im.method].data)
+
+
+def test_parallel_work_stops_when_cancelled_or_broken():
+    """The jobs end only because their check raises. A pool that waits for them to finish would hang here."""
+    token, running = CancelToken(), threading.Event()
+
+    def endless(i, check):
+        running.set()
+        while True:
+            check()
+            time.sleep(1e-3)
+
+    def broken(i, check):
+        if i == 0:
+            raise ZeroDivisionError
+        endless(i, check)
+
+    def cancel():
+        running.wait()
+        token.cancel()
+
+    def attempt(fn, error, check):
+        with pytest.raises(error):
+            image_module._parallel(100, fn, lambda f: None, check)
+
+    with ThreadPoolExecutor(3) as pool:
+        for work in (pool.submit(attempt, endless, SimulationCancelled, token.raise_if_cancelled), pool.submit(cancel),
+                     pool.submit(attempt, broken, ZeroDivisionError, lambda: None)):
+            work.result(timeout=30)
+
+
+SLOW = {"mvdr": {}, "esbmv": {}, "rcb": {}, "music": {}, "esprit": {}, "imap": {"imap_iterations": 20},
+        "rl": {"rl_iterations": 500}, "clean": {"clean_iterations": 5000}, "iaa": {"iaa_iterations": 50},
+        "sbl": {"sbl_iterations": 200}, "l1": {"l1_iterations": 5000}, "omp": {"omp_sources": 64},
+        "slsc": {"slsc_max_lag": 63}, "subband": {}, "fft": {}}
+
+
+@pytest.mark.parametrize("key", SLOW)
+def test_every_slow_method_checks_for_a_cancel_all_the_time(key, single):
+    """The longest stretch without a check, in any thread, is what a user waits for after pressing Cancel."""
+    _, ping, _ = single
+    cfg = scene([U0], adaptive_channels=64, **SLOW[key])
+    cfg.imaging.min_range_m = 20.0
+
+    class Watch(CancelToken):
+        def __init__(self):
+            super().__init__()
+            self.last, self.longest, self.count = {}, 0.0, 0
+
+        def raise_if_cancelled(self):
+            now, me = time.perf_counter(), threading.get_ident()
+            if me != threading.main_thread().ident:              # that one also waits for the others
+                self.longest = max(self.longest, now - self.last.get(me, now))
+                self.last[me] = now
+            self.count += 1
+            if self.count > 3000:                                # enough was seen
+                self.cancel()
+            super().raise_if_cancelled()
+
+    token = Watch()
+    try:
+        form_images(ping, cfg, [key], cancel=token)
+    except SimulationCancelled:
+        pass
+    assert token.count > (3 if key == "fft" else 30) and token.longest < 1.0
