@@ -16,6 +16,7 @@ from .channels import moving_mean, power
 # Largest batch of covariance matrices of one thread. The working copies take about four times as much. Smaller batches
 # save little more memory and are slower, because the threads then wait for the interpreter.
 _MATRIX_BYTES = 12e6
+_EIG_BATCH = 64         # matrices decomposed between two checks for a cancel, by far the slowest step
 _NULL_FLOOR = 1e-6      # limits the MUSIC peak to 60 dB
 
 
@@ -41,12 +42,13 @@ def subarray_length(m: int, fraction: float) -> int:
     return int(np.clip(np.floor(fraction * m + 0.5), 2, m)) if m > 1 else 1
 
 
-def smoothed_covariance(x: np.ndarray, length: int, forward_backward: bool = True) -> np.ndarray:
+def smoothed_covariance(x: np.ndarray, length: int, forward_backward: bool = True, check: Check = never) -> np.ndarray:
     """Covariance (points, L, L) averaged over all subarrays of ``length`` elements, R = E[x x^H]."""
     p, m = x.shape
     n = m - length + 1
     r = np.empty((p, length * length), complex)
     for k in range(length):
+        check()
         # Entries on diagonal k are moving sums of x_i conj(x_i+k).
         c = np.cumsum(x[:, :m - k] * x[:, k:].conj(), axis=1)
         d = c[:, n - 1:].copy()
@@ -80,6 +82,15 @@ def _load(r: np.ndarray, loading: float) -> np.ndarray:
     return r
 
 
+def _eigh(r: np.ndarray, check: Check) -> tuple[np.ndarray, np.ndarray]:
+    """``np.linalg.eigh`` with a check for a cancel every few matrices."""
+    val, vec = np.empty(r.shape[:2]), np.empty_like(r)
+    for i in range(0, r.shape[0], _EIG_BATCH):
+        check()
+        val[i:i + _EIG_BATCH], vec[i:i + _EIG_BATCH] = np.linalg.eigh(r[i:i + _EIG_BATCH])
+    return val, vec
+
+
 def _capon_weights(r: np.ndarray) -> np.ndarray:
     v = np.linalg.solve(r, np.ones((*r.shape[:2], 1)))[..., 0]
     return v / v.sum(1, keepdims=True).real
@@ -103,23 +114,23 @@ def echo_covariance(g: np.ndarray, forward_backward: bool) -> np.ndarray:
     return 0.5 * (e + e[:, ::-1, ::-1].conj()) if forward_backward else e
 
 
-def esbmv(g: np.ndarray, r: np.ndarray, loading: float, threshold: float) -> np.ndarray:
+def esbmv(g: np.ndarray, r: np.ndarray, loading: float, threshold: float, check: Check = never) -> np.ndarray:
     """MVDR weights projected on eigenvectors above ``threshold`` times the largest (Asl and Mahloojifar 2010)."""
-    val, vec = np.linalg.eigh(_load(r, loading))
+    val, vec = _eigh(_load(r, loading), check)
     one = vec.sum(1).conj()                              # u_k^H 1
     norm = np.sum(power(one) / val, axis=1, keepdims=True)
     w = np.where(val >= threshold * val[:, -1:], one / val, 0.0) / norm
     return np.sum(w.conj() * np.einsum("pik,pi->pk", vec.conj(), g), axis=1)
 
 
-def robust_capon(g: np.ndarray, r: np.ndarray, uncertainty: float, steps: int = 30) -> np.ndarray:
+def robust_capon(g: np.ndarray, r: np.ndarray, uncertainty: float, steps: int = 30, check: Check = never) -> np.ndarray:
     """Robust Capon beamformer (Li, Stoica and Wang 2003) with |a - 1|^2 <= uncertainty * L.
 
     The Lagrange multiplier solves sum |z_k|^2 / (1 + mu val_k)^2 = uncertainty * L. The left side is convex and
     falling, so Newton steps from below never overshoot.
     """
     length = r.shape[1]
-    val, vec = np.linalg.eigh(r)
+    val, vec = _eigh(r, check)
     val = np.maximum(val, 0.0)
     top = val[:, -1:]
     live = top[:, 0] > 0
@@ -140,19 +151,19 @@ def robust_capon(g: np.ndarray, r: np.ndarray, uncertainty: float, steps: int = 
     return np.where(live, np.sum(w.conj() * np.einsum("pik,pi->pk", vec.conj(), g), axis=1), 0.0)
 
 
-def music(r: np.ndarray, sources: int) -> np.ndarray:
+def music(r: np.ndarray, sources: int, check: Check = never) -> np.ndarray:
     """Square root of the MUSIC pseudospectrum L / |noise part of 1|^2 (Schmidt 1986). 1 means no echo."""
     length = r.shape[1]
-    _, vec = np.linalg.eigh(r)
+    _, vec = _eigh(r, check)
     noise = power(vec[:, :, :length - min(sources, length - 1)].sum(1)).sum(1) / length
     return np.sqrt(1 / np.maximum(noise, _NULL_FLOOR))
 
 
-def esprit(g: np.ndarray, r: np.ndarray, sources: int) -> tuple[np.ndarray, np.ndarray]:
+def esprit(g: np.ndarray, r: np.ndarray, sources: int, check: Check = never) -> tuple[np.ndarray, np.ndarray]:
     """Phase steps per channel (points, sources) and complex amplitudes of the echoes (Roy and Kailath 1989)."""
     length = r.shape[1]
     d = min(sources, length - 1)
-    _, vec = np.linalg.eigh(r)
+    _, vec = _eigh(r, check)
     es = vec[:, :, -d:]
     a, b = es[:, :-1], es[:, 1:]
     ah = a.conj().transpose(0, 2, 1)
@@ -168,7 +179,7 @@ def beam(x: np.ndarray, method: str, cfg, cell_phase: float, check: Check = neve
     """One beam (points,) with the settings of a :class:`BeamformerConfig`.
 
     ``cell_phase`` is the phase step per element between two neighboring beams; ESPRIT keeps echoes inside half of it.
-    ``check`` is called for every batch of points and raises to cancel.
+    ``check`` is called several times for every batch of points and raises to cancel.
     """
     grouped = -(-x.shape[1] // cfg.adaptive_channels)
     x = group_channels(x, cfg.adaptive_channels)
@@ -181,7 +192,8 @@ def beam(x: np.ndarray, method: str, cfg, cell_phase: float, check: Check = neve
         lo, hi = max(0, i - half), min(x.shape[0], i + block + half)
         part = x[lo:hi].astype(complex)
         keep = slice(i - lo, min(i + block, x.shape[0]) - lo)
-        r = moving_mean(smoothed_covariance(part, length, fb), half)[keep]        # by far the largest array here
+        r = moving_mean(smoothed_covariance(part, length, fb, check), half)[keep]        # by far the largest array here
+        check()
         means = subarray_mean(part, length)
         g = means[keep]
         if method == "mvdr":
@@ -189,13 +201,13 @@ def beam(x: np.ndarray, method: str, cfg, cell_phase: float, check: Check = neve
         elif method == "apes":
             y = apes(g, r, moving_mean(echo_covariance(means, fb), half)[keep], cfg.diagonal_loading)
         elif method == "rcb":
-            y = robust_capon(g, r, cfg.rcb_uncertainty)
+            y = robust_capon(g, r, cfg.rcb_uncertainty, check=check)
         elif method == "esbmv":
-            y = esbmv(g, r, cfg.diagonal_loading, cfg.esb_threshold)
+            y = esbmv(g, r, cfg.diagonal_loading, cfg.esb_threshold, check)
         elif method == "music":
-            y = np.where(np.einsum("pii->p", r).real > 0, music(r, cfg.subspace_sources), 1.0)
+            y = np.where(np.einsum("pii->p", r).real > 0, music(r, cfg.subspace_sources, check), 1.0)
         elif method == "esprit":
-            step, amp = esprit(g, r, cfg.subspace_sources)
+            step, amp = esprit(g, r, cfg.subspace_sources, check)
             inside = np.abs(step) <= 0.55 * cell_phase * grouped
             y = np.sum(np.where(inside, amp, 0), axis=1)
         else:

@@ -614,9 +614,10 @@ def test_parallel_work_stops_when_cancelled_or_broken():
             work.result(timeout=30)
 
 
-SLOW = {"mvdr": {}, "music": {}, "esprit": {}, "imap": {"imap_iterations": 20}, "rl": {"rl_iterations": 500},
-        "clean": {"clean_iterations": 5000}, "iaa": {"iaa_iterations": 50}, "sbl": {"sbl_iterations": 200},
-        "l1": {"l1_iterations": 5000}, "omp": {"omp_sources": 64}, "slsc": {"slsc_max_lag": 63}, "subband": {}, "fft": {}}
+SLOW = {"mvdr": {}, "esbmv": {}, "rcb": {}, "music": {}, "esprit": {}, "imap": {"imap_iterations": 20},
+        "rl": {"rl_iterations": 500}, "clean": {"clean_iterations": 5000}, "iaa": {"iaa_iterations": 50},
+        "sbl": {"sbl_iterations": 200}, "l1": {"l1_iterations": 5000}, "omp": {"omp_sources": 64},
+        "slsc": {"slsc_max_lag": 63}, "subband": {}, "fft": {}}
 
 
 @pytest.mark.parametrize("key", SLOW)
