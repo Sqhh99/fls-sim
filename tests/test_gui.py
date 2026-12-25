@@ -679,9 +679,12 @@ def test_comparison_keeps_only_what_it_shows(window, app):
         pings.append(weakref.ref(window.state.results.ping))
     item = view.items["das"]
     assert item.image.data.dtype == np.float32 and len(item.display.levels) == 1
-    # A drape that is still being made for the 3D view holds its ping until it is done.
-    assert window.scene3d.job._pool.waitForDone(60_000)
+    # Background jobs for the 3D, waveform and imaging views hold their ping until they finish.
+    for job in (window.scene3d.job, window.waveforms.job, window.imaging.job):
+        assert job._pool.waitForDone(60_000)
     wait(app, lambda: window.scene3d.canvas.drape is not None)
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    app.processEvents()
     del item
     gc.collect()
     assert [p() is None for p in pings] == [True, True, False]

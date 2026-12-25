@@ -35,8 +35,9 @@ class _Task(QObject):
 
     @Slot()
     def run(self) -> None:
+        fn, self._fn = self._fn, None
         try:
-            result = self._fn(progress=self._report, cancel=self._token)
+            result = fn(progress=self._report, cancel=self._token)
         except SimulationCancelled:
             self.ended.emit("cancelled", None, "")
         except MemoryError as exc:
@@ -124,12 +125,15 @@ class _Job(QRunnable):
         self._owner, self._number, self._fn = owner, number, fn
 
     def run(self) -> None:
+        fn, self._fn = self._fn, None
         if self._number != self._owner.latest:
             return
         try:
-            result, error = self._fn(), ""
+            result, error = fn(), ""
         except Exception as exc:
             result, error = None, str(exc) or type(exc).__name__
+        finally:
+            del fn
         try:
             self._owner._ready.emit(self._number, result, error)
         except RuntimeError:              # the window closed meanwhile
@@ -155,6 +159,7 @@ class LatestJob(QObject):
         if self._closed:
             return
         self.latest += 1
+        self._pool.clear()
         self._pool.start(_Job(self, self.latest, fn))
 
     @Slot(int, object, str)
