@@ -20,6 +20,7 @@ from .channels import power
 
 _TINY = 1e-300
 _MATRIX_BYTES = 2e6        # largest batch of matrices of one thread; larger ones are not faster
+_SOLVE_BATCH = 8           # range rows solved between two checks for a cancel
 
 
 def range_zones(r_min: float, r_max: float, count: int) -> np.ndarray:
@@ -106,7 +107,7 @@ def whitening(g: np.ndarray, tolerance: float = 0.1) -> tuple[np.ndarray, np.nda
 
 def _solve_model(a: np.ndarray, y: np.ndarray, p: np.ndarray, noise: np.ndarray, check: Check):
     """For R = A diag(p) A^H + diag(noise) and every row: a_k^H R^-1 y, a_k^H R^-1 a_k, R^-1 y and diag(R^-1)."""
-    step = max(1, int(_MATRIX_BYTES / (16 * a.size)))
+    step = max(1, min(_SOLVE_BATCH, int(_MATRIX_BYTES / (16 * a.size))))
     parts = []
     for i in range(0, y.shape[1], step):
         check()
